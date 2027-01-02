@@ -9,9 +9,6 @@
 //! `WinEvent` whose window was never answered for or was left unread ([`Unread`]), ends
 //! before it: nothing of it is judged.
 
-use std::collections::BTreeMap;
-
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{NoAnswer, WinEvent, WinEventTell};
@@ -151,14 +148,14 @@ enum Of<'a> {
 }
 
 impl<'a> Arrived<'a> {
-    /// The event of `tell`, whose window the drain read among `reads`, or it as one whose
+    /// The event of `tell`, whose window the drain read as `read`, or it as one whose
     /// window is never read.
     pub(in crate::machinery) fn win_event(
         tell: &'a WinEventTell,
-        reads: &'a BTreeMap<WindowHandle, WindowRead>,
+        read: Option<&'a WindowRead>,
     ) -> Result<Self, Unread<'a>> {
         let unread = |why| Err(Unread { tell, why });
-        let Some(read) = reads.get(&tell.ids.window) else {
+        let Some(read) = read else {
             return unread(WhyUnread::Missed);
         };
         let window = match read {

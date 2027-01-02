@@ -17,12 +17,13 @@ use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::of_msaa_event;
+use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{NotRead, Program, ProgramOf, Time, Unanswered, WinEvent};
 
 use self::internal_win_event_handler::{Deferral, InFront};
 use self::ordered_win_event_limiter::Heard;
 use self::queued::{MsaaCaret, MsaaEvent, Seen};
-use self::sorted::{Candidacy, End, Other, Sorted};
+use self::sorted::{Candidacy, Other, Sorted};
 use super::acceptance::Background;
 use super::event::{Event, HungWindow, SourceEvent};
 use super::event_judging::{self, Arrived, CameToFront};
@@ -150,7 +151,7 @@ fn background(core: &Core) -> Background {
 /// of the runs tried so far.
 #[derive(Debug, Default)]
 struct Runs {
-    run: Vec<(Candidacy, Rc<Heard>)>,
+    run: Vec<(Candidacy, Rc<Heard>, Window)>,
     /// Whether a run gave a valid focus.
     valid: bool,
     /// Whether the drain's due has passed.
@@ -213,23 +214,17 @@ pub(in crate::machinery) async fn drain_unsorted(cx: &mut Cx) {
     let mut runs = Runs::default();
     let mut fake: Option<Fake> = None;
     while let Some(heard) = events.pop_front() {
-        if !accepted(cx, &heard, &reads) {
-            continue;
-        }
-        let sorted = Sorted::of(heard.tell());
-        if let Sorted::Candidate(candidacy) = sorted {
-            runs.run.push((candidacy, heard));
-            continue;
-        }
+        let closing = match accepted(cx, &heard, &reads) {
+            None => continue,
+            Some(Accepted::Candidate(candidacy, window)) => {
+                runs.run.push((candidacy, heard, window));
+                continue;
+            }
+            Some(Accepted::Closes(closing)) => closing,
+        };
         let tried = !runs.run.is_empty();
-        try_run(cx, (&mut runs, teller), &reads, start).await;
-        other(
-            cx,
-            (heard, sorted, teller),
-            &reads,
-            (&mut fake, &mut runs.hung),
-        )
-        .await;
+        try_run(cx, (&mut runs, teller), start).await;
+        other(cx, (heard, closing, teller), (&mut fake, &mut runs.hung)).await;
         if tried {
             // The events after a run are judged by facts read after its calls.
             let Some(again) = read_windows(cx, &events, start).await else {
@@ -244,18 +239,21 @@ pub(in crate::machinery) async fn drain_unsorted(cx: &mut Cx) {
             reads = again;
         }
     }
-    try_run(cx, (&mut runs, teller), &reads, start).await;
-    let Some(fake) = fake else {
+    try_run(cx, (&mut runs, teller), start).await;
+    let Some(Fake { heard, end }) = fake else {
         return;
     };
-    if let End::Start(start) = fake.end {
-        menu_start(cx, (start, &fake), runs.valid, (teller, &mut runs.hung)).await;
-    } else if runs.valid {
-        cx.with(false, |shared| {
-            shared.fate(fake.heard.cause(), Decision::Skipped);
-        });
-    } else {
-        fake_focus(cx, &fake.heard);
+    match end {
+        End::Start(start, window) => {
+            let started = (start, &*heard, &window);
+            menu_start(cx, started, runs.valid, (teller, &mut runs.hung)).await;
+        }
+        End::Over if runs.valid => {
+            cx.with(false, |shared| {
+                shared.fate(heard.cause(), Decision::Skipped);
+            });
+        }
+        End::Over => fake_focus(cx, &heard),
     }
 }
 
@@ -275,13 +273,69 @@ fn fake_focus(cx: &mut Cx, heard: &Heard) {
         .keep_for(FocusSlot::FakeFocus);
 }
 
-/// A menu or switch event held for the drain's end, with its window as the
-/// drain read it when it was taken.
+/// A menu or switch event held for the drain's end.
 struct Fake {
     heard: Rc<Heard>,
     end: End,
-    /// `None` for an end's window gone, which NVDA accepts.
-    seen: Option<Window>,
+}
+
+/// What that event is.
+#[derive(Debug)]
+enum End {
+    /// A menu opened, in this window.
+    Start(MenuStart, Window),
+    /// A menu or the task switcher ended, whose window may be gone.
+    Over,
+}
+
+/// What the drain does with an event that the gate let in, with its window as the gate
+/// judged it, which a later read may not name.
+#[derive(Debug)]
+enum Accepted {
+    /// It joins the run of focuses and foregrounds.
+    Candidate(Candidacy, Window),
+    /// It closes the run.
+    Closes(Closing),
+}
+
+/// An accepted event that closes the run before it.
+#[derive(Debug)]
+enum Closing {
+    /// The input desktop changed.
+    DesktopSwitch {
+        /// Whether the hook could open it.
+        input_desktop_open: bool,
+    },
+    /// It is held for the drain's end.
+    ForTheEnd(End),
+    /// The system caret moved or was shown.
+    Caret(Window),
+    /// Any other.
+    Other(Other, Window),
+    /// Any but an end and a switch whose window is gone, of which nothing is made: a
+    /// caret's show or hide, which is let in unjudged.
+    Gone,
+}
+
+impl Accepted {
+    /// The event sorted as `sorted`, in `window`, `None` for one that is gone.
+    fn of(sorted: Sorted, window: Option<Window>) -> Self {
+        Self::Closes(match (sorted, window) {
+            (Sorted::Candidate(candidacy), Some(window)) => {
+                return Self::Candidate(candidacy, window);
+            }
+            (Sorted::DesktopSwitch { input_desktop_open }, _) => {
+                Closing::DesktopSwitch { input_desktop_open }
+            }
+            (Sorted::Start(start), Some(window)) => Closing::ForTheEnd(End::Start(start, window)),
+            (Sorted::Over, _) => Closing::ForTheEnd(End::Over),
+            (Sorted::Caret, Some(window)) => Closing::Caret(window),
+            (Sorted::Other(event), Some(window)) => Closing::Other(event, window),
+            (Sorted::Candidate(_) | Sorted::Start(_) | Sorted::Caret | Sorted::Other(_), None) => {
+                Closing::Gone
+            }
+        })
+    }
 }
 
 /// A window of an accepted event that is there.
@@ -294,22 +348,21 @@ enum Window {
 }
 
 impl Window {
-    /// What the drain read of the window of `ids`, `None` for one with no
-    /// program that is there.
-    fn of(reads: &BTreeMap<WindowHandle, WindowRead>, ids: MsaaIds) -> Option<Self> {
-        let seen = |facts, program: &Program, owner| Seen {
-            facts,
+    /// It as the drain read it, `None` for one with no program that is there.
+    fn of(read: &WindowRead) -> Option<Self> {
+        let seen = |facts: &WindowFacts, program: &Program, owner| Seen {
+            facts: Box::new(facts.clone()),
             serving: program.key,
             owner,
         };
-        match reads.get(&ids.window)? {
+        match read {
             WindowRead::Found {
                 facts,
                 program,
                 owner,
-            } => Some(Self::Answers(seen(facts.clone(), program, owner.clone()))),
+            } => Some(Self::Answers(seen(facts, program, owner.clone()))),
             WindowRead::Hung { facts, program } => {
-                Some(Self::Hung(seen(facts.clone(), program, ProgramOf::NotRead)))
+                Some(Self::Hung(seen(facts, program, ProgramOf::NotRead)))
             }
             WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone => None,
         }
@@ -413,17 +466,21 @@ fn refused(shared: &mut Shared, heard: &Heard, why: Decision) {
     shared.fate(heard.cause(), why);
 }
 
-/// Whether `heard` passes the gate by the facts `reads` of its window, its
+/// What becomes of `heard` where it passes the gate by what `reads` has of its window, its
 /// refusal logged otherwise (`IAccessibleHandler/__init__.py` 1036 to 1057).
 /// Between the rules on it and acceptance, a foreground that no rule refused is
 /// told to the last queued focus: one of an ignored process's window, or of one
 /// that no program Core can name serves, says too that the user was elsewhere.
-fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) -> bool {
+fn accepted(
+    cx: &Cx,
+    heard: &Heard,
+    reads: &BTreeMap<WindowHandle, WindowRead>,
+) -> Option<Accepted> {
     let ids = heard.tell().ids;
     let kind = heard.tell().event.kind();
     let fate = |decision| {
         cx.with(false, |shared| refused(shared, heard, decision));
-        false
+        None
     };
     let in_front = |front: Option<CameToFront>| {
         if let Some(front) = front {
@@ -432,7 +489,8 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
             });
         }
     };
-    let arrived = match Arrived::win_event(heard.tell(), reads) {
+    let read = reads.get(&ids.window);
+    let arrived = match Arrived::win_event(heard.tell(), read) {
         Ok(arrived) => arrived,
         Err(unread) => {
             in_front(unread.in_front());
@@ -445,13 +503,17 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
         Err(why) => return fate(why),
     };
     in_front(passed.in_front());
+    let accepted = || {
+        let window = read.and_then(Window::of);
+        Some(Accepted::of(Sorted::of(heard.tell()), window))
+    };
     // #7332: a caret's show or hide is judged by the last queued focus,
     // whose `shouldAcceptShowHideCaretEvent` is true by default.
     // TODO(port): the classes that answer false (`NVDAObjects/IAccessible/
     // __init__.py`'s overrides).
     let caret = ids.object == objid::CARET && matches!(kind, EventKind::Show | EventKind::Hide);
     if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
-        return true;
+        return accepted();
     }
     let background = cx.with(false, |shared| background(&shared.core));
     match passed.accept(background) {
@@ -459,7 +521,7 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
             if let Some(did) = did {
                 cx.with(false, |shared| shared.log_of(heard.cause().trace(), did));
             }
-            true
+            accepted()
         }
         Err(why) => fate(why),
     }
@@ -493,27 +555,15 @@ fn hung(
 
 /// Tries the gathered run newest first, the first valid one taken and the
 /// older ones skipped (`IAccessibleHandler/__init__.py` 1061 to 1092).
-async fn try_run(
-    cx: &mut Cx,
-    (runs, teller): (&mut Runs, Teller),
-    reads: &BTreeMap<WindowHandle, WindowRead>,
-    start: Time,
-) {
+async fn try_run(cx: &mut Cx, (runs, teller): (&mut Runs, Teller), start: Time) {
     let mut run = std::mem::take(&mut runs.run);
-    while let Some((candidacy, heard)) = run.pop() {
+    while let Some((candidacy, heard, window)) = run.pop() {
         if runs.due {
             cx.with(false, |shared| {
                 refused(shared, &heard, Decision::Refused(Refusal::Due));
             });
             continue;
         }
-        let Some(window) = Window::of(reads, heard.tell().ids) else {
-            // Acceptance let it in by this same read, so its window is there.
-            cx.with(false, |shared| {
-                refused(shared, &heard, Decision::Dropped(Dropped::WindowGone));
-            });
-            continue;
-        };
         let seen = match window {
             Window::Answers(seen) => seen,
             Window::Hung(seen) => {
@@ -548,7 +598,7 @@ async fn try_run(
         }
         runs.valid = true;
         cx.with(false, |shared| {
-            for (_, older) in run.drain(..) {
+            for (_, older, _) in run.drain(..) {
                 shared.fate(older.cause(), Decision::Skipped);
             }
         });
@@ -597,18 +647,13 @@ async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
 /// its place, a show, a menu event kept for the end, or a generic event.
 async fn other(
     cx: &mut Cx,
-    (heard, sorted, teller): (Rc<Heard>, Sorted, Teller),
-    reads: &BTreeMap<WindowHandle, WindowRead>,
+    (heard, closing, teller): (Rc<Heard>, Closing, Teller),
     (fake, reported): (&mut Option<Fake>, &mut BTreeSet<WindowHandle>),
 ) {
-    let ids = heard.tell().ids;
-    let window = Window::of(reads, ids);
-    let event = match sorted {
-        // The run took it.
-        Sorted::Candidate(_) => return,
+    let made = match closing {
         // `processDesktopSwitchWinEvent` (786 to 806), with the input desktop
         // the hook read.
-        Sorted::DesktopSwitch { input_desktop_open } => {
+        Closing::DesktopSwitch { input_desktop_open } => {
             let job = desktop::Job::switched(input_desktop_open).into();
             cx.queued_event(Drained::DesktopSwitch {
                 job,
@@ -616,36 +661,29 @@ async fn other(
             });
             return;
         }
-        Sorted::ForTheEnd(end) => {
-            // Its window as read now, since a later read may not name it.
-            let seen = window;
-            if let Some(older) = fake.replace(Fake { heard, end, seen }) {
+        Closing::ForTheEnd(end) => {
+            if let Some(older) = fake.replace(Fake { heard, end }) {
                 cx.with(false, |shared| {
                     shared.fate(older.heard.cause(), Decision::Skipped);
                 });
             }
             return;
         }
-        Sorted::Caret => None,
-        Sorted::Other(event) => Some(event),
-    };
-    let Some(window) = window else {
-        // A caret's show or hide is let in unjudged, so its window may be gone.
-        cx.with(false, |shared| {
-            shared.fate(heard.cause(), Decision::Dropped(Dropped::WindowGone));
-        });
-        return;
-    };
-    let made = match event {
-        None => {
-            let (Window::Answers(seen) | Window::Hung(seen)) = window;
+        Closing::Gone => {
+            cx.with(false, |shared| {
+                shared.fate(heard.cause(), Decision::Dropped(Dropped::WindowGone));
+            });
+            return;
+        }
+        Closing::Caret(Window::Answers(seen) | Window::Hung(seen)) => {
             caret(cx, seen).await.map(SourceEvent::MsaaCaret)
         }
-        Some(event) => {
+        Closing::Other(event, window) => {
             // `processShowWinEvent` (897 to 907): a client's or a custom object's
             // show only.
+            let object = heard.tell().ids.object;
             let shows = event.event() == WinEvent::Show;
-            if shows && ids.object != objid::CLIENT && ids.object <= 0 {
+            if shows && object != objid::CLIENT && object <= 0 {
                 Err(Refusal::ShowObject)
             } else {
                 match window {
@@ -714,24 +752,14 @@ async fn generic(
 // default.
 async fn menu_start(
     cx: &mut Cx,
-    (start, fake): (MenuStart, &Fake),
+    (start, fake, window): (MenuStart, &Heard, &Window),
     valid: bool,
     (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
 ) {
-    let Fake {
-        heard: fake, seen, ..
-    } = fake;
     if valid && cx.with(false, |shared| shared.core.queue.last_focus.is_menu()) {
         cx.with(false, |shared| shared.fate(fake.cause(), Decision::Skipped));
         return;
     }
-    let Some(window) = seen else {
-        // Only an end is let in with its window gone, and this is a start.
-        cx.with(false, |shared| {
-            refused(shared, fake, Decision::Dropped(Dropped::WindowGone));
-        });
-        return;
-    };
     let seen = match window {
         Window::Answers(seen) => seen,
         Window::Hung(seen) => return hung(cx, fake, seen, (teller, reported)),

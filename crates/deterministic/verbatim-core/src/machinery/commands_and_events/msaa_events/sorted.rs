@@ -10,8 +10,10 @@ use crate::machinery::focus::last_queued_focus::MenuStart;
 pub(super) enum Sorted {
     /// It joins the run of focuses and foregrounds.
     Candidate(Candidacy),
-    /// It is held for the drain's end.
-    ForTheEnd(End),
+    /// A menu opened, which is held for the drain's end.
+    Start(MenuStart),
+    /// A menu or the task switcher ended, which is held for the drain's end.
+    Over,
     /// The input desktop changed.
     DesktopSwitch {
         /// Whether the hook could open it.
@@ -34,15 +36,6 @@ pub(super) enum Candidacy {
     Foreground,
 }
 
-/// An event held for the drain's end.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum End {
-    /// A menu opened.
-    Start(MenuStart),
-    /// A menu or the task switcher ended.
-    Over,
-}
-
 /// A `WinEvent` that none of the others is, which alone is queued as itself.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) struct Other(WinEvent);
@@ -61,11 +54,9 @@ impl Sorted {
         match tell.event {
             WinEvent::Focus => Self::Candidate(Candidacy::Focus),
             WinEvent::Foreground => Self::Candidate(Candidacy::Foreground),
-            WinEvent::MenuStart => Self::ForTheEnd(End::Start(MenuStart::Menu)),
-            WinEvent::PopupStart => Self::ForTheEnd(End::Start(MenuStart::Popup)),
-            WinEvent::MenuEnd | WinEvent::PopupEnd | WinEvent::SwitchEnd => {
-                Self::ForTheEnd(End::Over)
-            }
+            WinEvent::MenuStart => Self::Start(MenuStart::Menu),
+            WinEvent::PopupStart => Self::Start(MenuStart::Popup),
+            WinEvent::MenuEnd | WinEvent::PopupEnd | WinEvent::SwitchEnd => Self::Over,
             WinEvent::DesktopSwitch { input_desktop_open } => {
                 Self::DesktopSwitch { input_desktop_open }
             }

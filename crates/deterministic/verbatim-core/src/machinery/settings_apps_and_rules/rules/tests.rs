@@ -184,8 +184,7 @@ event = "allow-any-source"
         facts: facts.clone(),
         program: fixtures::program(fixtures::RUN),
     };
-    let reads = BTreeMap::from([(tell.ids.window, read)]);
-    let arrived = Arrived::win_event(&tell, &reads).expect("a window read");
+    let arrived = Arrived::win_event(&tell, Some(&read)).expect("a window read");
     for (build, holds) in [
         (Some(21_999), false),
         (Some(22_000), true),
