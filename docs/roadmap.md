@@ -131,6 +131,14 @@ What Verbatim says and does when a program stops answering or floods it, and onc
 - Exit: every item of its section checked or ruled, but for what terminals need, which their phase finishes.
 - [Resilience and security, "Hung and flooding applications"](roadmap/resilience.md#hung-and-flooding-applications).
 
+### Starting, restarting and ending
+
+Verbatim speaks within a few seconds however it starts, is replaced, restarts or ends, and tells the user when it gives up.
+
+- Depends on: recovery from hung programs, whose ending of a hung reader it uses.
+- Exit: every item checked or ruled, and its four live runs made.
+- [Starting, restarting and ending](roadmap/starting-and-ending.md).
+
 ### Review, navigation and say-all
 
 The review cursor, object navigation, say-all and the small parity items.
@@ -481,6 +489,7 @@ The rules, every size and the script are in [the schedule's rates](../experiment
 - **Found on the way.** For each hour finished, 0.19 hours of new items were added to these pieces; the dates include it. That leaves out 2026-12-24 and 25, when 67 hours were added at once, most by the designs of extensions and the web. At the rate since 2026-12-26, 0.49, the likely date of browse mode becomes 2027-03-02, and with those two days counted as well, 0.63, about 2027-03-26, so this is the least certain figure.
 - **Waiting for a decision** is not in the dates.
 - **Changes in few files** was added on 2026-12-29 and is not in the table: it is not sized, and every date moves by what it takes.
+- **Starting, restarting and ending** was added on 2027-01-02 and is not in the table either.
 - **Rules-only extensions** was split out of events and objects on 2026-12-28, after the count: 17 of its items keep their sizes, and what is new was sized by the same rules, which adds 4.2 hours.
 - **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece; its unfinished items are never moved into a later piece.
 - **Check.** When a piece ends, its finished items and what was added are sized again, and the dates after it are derived again.

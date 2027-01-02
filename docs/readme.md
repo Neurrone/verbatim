@@ -74,7 +74,8 @@ captures and troubleshooting.
   [the redesign of Core and the crates around it](roadmap/redesign.md),
   [events and objects](roadmap/events-objects.md), [focus and
   announcements](roadmap/focus.md), [text, editing and native
-  lists](roadmap/text.md), [keys and commands](roadmap/keys.md), [review,
+  lists](roadmap/text.md), [keys and commands](roadmap/keys.md), [starting,
+  restarting and ending](roadmap/starting-and-ending.md), [review,
   navigation and say-all](roadmap/review.md), [extension host and
   API](roadmap/extension-host.md), [synthesizers](roadmap/synthesizers.md),
   [Windows built-ins and global commands](roadmap/windows-builtins.md),
