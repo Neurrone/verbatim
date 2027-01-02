@@ -44,8 +44,9 @@ pub(super) fn speech(text: &FocusText) -> Span {
 /// `_getSelectionMessageSpeech` for a string (1306 to 1330): the text, or
 /// its count of characters over the whole selection, at 512 or more, by
 /// grapheme cluster where NVDA counts code points
-/// (`docs/parity/text.md`, "Selecting with Shift"). A text cut by the range step
-/// has more than 512, so the text said is never a cut one.
+/// (`docs/parity/text.md`, "Selecting with Shift"). A text that a reader cut,
+/// by its bytes, can have fewer than 512 where each is long, as a family
+/// emoji of 25 bytes is; the cut text is then said as if it were whole.
 pub(crate) fn selection_message(text: &str, characters: u32) -> SelectionText {
     if usize::try_from(characters).is_ok_and(|length| length < MAX_LENGTH_FOR_SELECTION_REPORTING) {
         SelectionText::Text(text.to_owned())

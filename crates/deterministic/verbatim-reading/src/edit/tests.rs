@@ -374,9 +374,9 @@ fn a_word_is_segmented_by_unicodes_rules() {
     assert_eq!(words_of("a -- b", &[2, 3]), [(2, 3), (3, 5)]);
 }
 
-/// Chinese in a line leaves the words of its other scripts whole: "Привет",
-/// "мир" and "中国", each with the space after it, as Uniscribe has them but
-/// for the Chinese.
+/// Chinese in a line leaves the words of its other scripts whole: "Привет"
+/// and "мир", each with the space after it, are as Uniscribe has them, and
+/// "中国" is one word, where Uniscribe makes each character one.
 #[test]
 fn a_line_with_chinese_keeps_its_other_words() {
     assert_eq!(
