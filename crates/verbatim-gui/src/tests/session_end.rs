@@ -208,7 +208,7 @@ unsafe extern "system" fn tick(_: HWND, _: u32, timer: usize, _: u32) {
 /// Windows' question whether the session may end is answered yes by every window and
 /// closes none, whichever dialog or box is open, and takes no change typed and not yet
 /// applied. The end itself does nothing either, and the GUI ends as asked after both, as
-/// it does where Restart Manager alone closes Verbatim.
+/// it does where Restart Manager closes the guardian, which then quits Core.
 ///
 /// Each case is a child, this executable again, since wxWidgets runs once per process.
 #[test]

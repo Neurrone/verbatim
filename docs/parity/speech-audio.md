@@ -150,7 +150,7 @@ Verbatim does the same with `[audio] sound_volume_follows_voice`, but for four c
 - a sound within an utterance is as loud as the volume was when the utterance was given to speech, not when its place is reached. The ring's keys cut speech, so the two differ only for an utterance given between the key and its command;
 - Verbatim goes on while its synthesizer starts, where NVDA waits for it. An error sound in that time keeps the sounds' own volume;
 - a restart of a crashed synthesizer may drop the volume that it crashed with. Sounds keep to that volume until the next change of a setting of the voice, though the voice is back at the synthesizer's own. In NVDA such a crash ends NVDA;
-- when Windows ends the session, NVDA plays its exit sound with its synthesizer still loaded, so that one follows the voice (`onEndSession`, `core.py` 662 to 677). Verbatim plays no exit sound then: the guardian ends every process at once (`session_ended`, `crates/verbatim-guardian/src/run.rs`). Closed by Restart Manager alone, it quits as it does from its menu, with the exit sound at the sounds' own volume.
+- when Windows ends the session, NVDA plays its exit sound with its synthesizer still loaded, so that one follows the voice (`onEndSession`, `core.py` 662 to 677). Verbatim plays no exit sound then: the guardian ends every process at once (`session_ended`, `crates/verbatim-guardian/src/run.rs`). Where Restart Manager closes the guardian and the session goes on, it quits as it does from its menu, with the exit sound at the sounds' own volume.
 
 **Approved**.
 

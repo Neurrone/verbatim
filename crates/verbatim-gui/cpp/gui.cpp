@@ -1534,10 +1534,11 @@ public:
         // the frame must not end it.
         SetExitOnFrameDelete(false);
 
-        // The guardian ends Verbatim with the session, and quits it where only
-        // Restart Manager closes it, so Windows' question is answered yes and
-        // closes nothing, since the user may still cancel, and the end does
-        // nothing and returns. Without these, wxApp's own handlers close every
+        // The guardian ends Verbatim with the session, and quits it where
+        // Restart Manager closes the guardian, so Windows' question is answered
+        // yes and closes nothing, since the user may still cancel, and the end
+        // does nothing and returns. So Core goes on where Restart Manager closes
+        // Core alone, which the guardian is not told. Without these, wxApp's own handlers close every
         // window at the question and end the process at the end, on this thread,
         // with Core's other threads running.
         Bind(wxEVT_QUERY_END_SESSION, [](wxCloseEvent&) {});
