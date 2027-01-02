@@ -5,6 +5,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Identity, ProcessKey, ProgramOf, WinEvent};
+use verbatim_rule_types::ProgramName;
 
 use super::ordered_win_event_limiter::Heard;
 use super::sorted::Other;
@@ -13,11 +14,13 @@ use crate::core::Core;
 use crate::machinery::commands_and_events::commands::AncestryNode;
 use crate::machinery::commands_and_events::event::{EventMsaa, EventObject, ToldIn};
 use crate::machinery::commands_and_events::event_data::On;
+use crate::machinery::commands_and_events::event_judging::{HookWindow, RuleEvent};
 use crate::machinery::commands_and_events::event_names::{ChangedProperty, Named};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::WhichFocus;
 use crate::machinery::processes::question_subject::{Thing, served};
 use crate::machinery::reducer::{Decision, Dropped};
+use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 /// A window of an accepted event as the drain read it: its facts, the process that serves
 /// it, as Core records it, and the program that owns it, which the read of a hung window
@@ -72,13 +75,29 @@ impl MsaaEvent {
         (Ok(Some(&self.seen.facts)), self.seen.serving)
     }
 
-    /// Which object it names.
-    pub(in crate::machinery) const fn identity(&self) -> Identity {
-        Identity::object(MsaaIds {
+    /// It as the rules of `by` see it, whose control's window is of `program`. `None` for a
+    /// kind that no rule can name.
+    pub(in crate::machinery) fn for_rules<'a>(
+        &'a self,
+        program: Option<&'a ProgramName>,
+        by: &'a Generation,
+    ) -> Option<RuleEvent<'a>> {
+        let facts = &self.seen.facts;
+        let window = HookWindow::Read { facts, program };
+        RuleEvent::msaa(self.event(), self.ids(), window, by)
+    }
+
+    const fn ids(&self) -> MsaaIds {
+        MsaaIds {
             window: self.seen.handle(),
             object: self.object,
             child: self.child,
-        })
+        }
+    }
+
+    /// Which object it names.
+    pub(in crate::machinery) const fn identity(&self) -> Identity {
+        Identity::object(self.ids())
     }
 
     /// The object it names, as its window's program is asked for it.

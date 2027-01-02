@@ -10,7 +10,7 @@ use verbatim_protocol::peer::walk_answers::StopWhy;
 use verbatim_protocol::peer::{
     Backwards, NoPlace, NotRead, PeerGeneration, ProgramOf, RequestNumber, StepFailed, Unanswered,
 };
-use verbatim_rule_matcher::HeldFacts;
+use verbatim_rule_matcher::{Ask, HeldFacts};
 use verbatim_rule_types::{ModuleName, RuleId};
 
 use super::inputs::Unopened;
@@ -703,6 +703,9 @@ pub enum Defect {
     /// The focus that a commit replaces was watched, and the table had no node of it, so
     /// it was read as having none.
     FocusLostItsNode,
+    /// A rule loaded to be judged as an event arrives asked what no event of its kind
+    /// brings, so it was judged as one that could not be read.
+    NotBrought(Ask),
 }
 
 impl Defect {
@@ -730,7 +733,8 @@ impl Defect {
             | Self::Uncached
             | Self::Unplaced
             | Self::FollowedWindow
-            | Self::FocusLostItsNode => true,
+            | Self::FocusLostItsNode
+            | Self::NotBrought(_) => true,
             #[cfg(feature = "sim")]
             Self::Carried(..) | Self::DecidedLate(..) => true,
         }

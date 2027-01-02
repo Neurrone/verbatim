@@ -189,6 +189,28 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
     assert_eq!(events(&mut rig), 1);
 }
 
+/// A text that an event brings and whose read failed is no blank one, so a rule on a blank
+/// text refuses nothing by it.
+#[test]
+fn a_failed_read_of_what_an_event_brought_is_no_empty_text() {
+    let refused = |matched: &str, name| {
+        let mut tell = fixtures::uia(saved(), 7);
+        tell.cached = fixtures::recached(&tell.cached, PropertyId::Name, name);
+        tell.window = fixtures::window_of_class(1, "RAIL_WINDOW");
+        let checked = fixtures::checked();
+        let matched =
+            format!("backend = \"uia\"\n[event-rules.match]\nkind = \"notification\"\n{matched}");
+        let module = refusal("\"any\"", &matched, Origin::Installed);
+        is_refused(module, ListenerTell::Uia { tell, checked })
+    };
+    let failed = || Err(verbatim_protocol::peer::AppFailure::TimedOut);
+    let named = |name: &str| Ok(Some(PropertyValue::Text(name.to_owned())));
+    let blank = "activity = \"save\"\nname.blank = true";
+    assert!(refused(blank, named("")));
+    assert!(!refused(blank, named("Pear")));
+    assert!(!refused(blank, failed()));
+}
+
 /// What the listener has of an event, by who judges a refusal of Verbatim's own
 /// that names it: of an MSAA event neither the program nor more of its window than
 /// the real class.

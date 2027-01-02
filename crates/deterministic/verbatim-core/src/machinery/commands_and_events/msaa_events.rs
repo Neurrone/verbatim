@@ -26,7 +26,7 @@ use self::queued::{MsaaCaret, MsaaEvent, Seen};
 use self::sorted::{Candidacy, Other, Sorted};
 use super::acceptance::Background;
 use super::event::{Event, HungWindow, SourceEvent};
-use super::event_judging::{self, Arrived, CameToFront};
+use super::event_judging::{self, CameToFront, HookWindow, RuleEvent};
 use super::events as lists;
 use super::job_kinds::{Kind, Teller};
 use super::pump::Unsorted;
@@ -490,17 +490,29 @@ fn accepted(
         }
     };
     let read = reads.get(&ids.window);
-    let arrived = match Arrived::win_event(heard.tell(), read) {
-        Ok(arrived) => arrived,
+    let window = match HookWindow::read(heard.tell(), read) {
+        Ok(window) => window,
         Err(unread) => {
             in_front(unread.in_front());
             return fate(unread.refusal());
         }
     };
     let by = heard.rules();
-    let passed = match event_judging::rules(arrived, &by) {
+    let event = RuleEvent::msaa(heard.tell().event, ids, window, &by);
+    let mut did = Vec::new();
+    let log = |did| {
+        cx.with(false, |shared| {
+            for did in did {
+                shared.log_of(heard.cause().trace(), did);
+            }
+        });
+    };
+    let passed = match event_judging::rules(event, &mut did) {
         Ok(passed) => passed,
-        Err(why) => return fate(why),
+        Err(why) => {
+            log(did);
+            return fate(why);
+        }
     };
     in_front(passed.in_front());
     let accepted = || {
@@ -513,16 +525,14 @@ fn accepted(
     // __init__.py`'s overrides).
     let caret = ids.object == objid::CARET && matches!(kind, EventKind::Show | EventKind::Hide);
     if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
+        log(did);
         return accepted();
     }
     let background = cx.with(false, |shared| background(&shared.core));
-    match passed.accept(background) {
-        Ok(did) => {
-            if let Some(did) = did {
-                cx.with(false, |shared| shared.log_of(heard.cause().trace(), did));
-            }
-            accepted()
-        }
+    let judged = passed.accept_heard(heard.tell().event, window, background, &mut did);
+    log(did);
+    match judged {
+        Ok(()) => accepted(),
         Err(why) => fate(why),
     }
 }

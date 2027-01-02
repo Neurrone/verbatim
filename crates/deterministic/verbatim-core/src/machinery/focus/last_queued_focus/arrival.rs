@@ -10,7 +10,8 @@ use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
 use crate::machinery::commands_and_events::acceptance::Background;
 use crate::machinery::commands_and_events::event;
 use crate::machinery::commands_and_events::event_data::class_told;
-use crate::machinery::commands_and_events::event_judging::{self, Arrived};
+use crate::machinery::commands_and_events::event_judging;
+use crate::machinery::commands_and_events::event_names::Named;
 use crate::machinery::commands_and_events::uia_events::UiaFocus;
 use crate::machinery::focus::FocusView;
 use crate::machinery::reducer::{Decision, Refusal};
@@ -31,20 +32,19 @@ pub(super) fn judge(
     did: &mut Vec<Decision>,
 ) -> Result<QueuedFocus, Decision> {
     let (told_focus, checked) = told;
-    let arrived = Arrived::focus(told_focus);
-    let rules = by.on(arrived.program());
-    let passed = event_judging::rules(arrived, by)?;
+    let rules = by.on(told_focus.program());
+    let passed = event_judging::rules(Some(told_focus.for_rules(by)), did)?;
     if !native(told, rules) {
         return Err(Decision::Refused(Refusal::NotNative));
     }
     if last.uia_repeat(told, focus) {
         did.push(passed.repeats().ok_or(Decision::Refused(Refusal::Repeat))?);
     }
-    did.extend(passed.accept(background)?);
+    let facts = told_focus.window();
+    passed.accept(Some(Named::GainFocus), Some(facts), background, did)?;
     if event::unfocused(checked.keyboard_focus.as_ref()) {
         return Err(Decision::Refused(Refusal::NoKeyboardFocus));
     }
-    let facts = told_focus.window();
     let class = rules.seen(KnownWindow::Read(&facts.window.raw));
     // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
     let Ok(class) = class_told(class, told_focus.facts()) else {

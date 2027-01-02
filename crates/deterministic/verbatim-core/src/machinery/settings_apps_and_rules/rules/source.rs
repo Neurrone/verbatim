@@ -9,22 +9,22 @@ use verbatim_extension_rules::{
     Action, EventWord, Fact, Judged as _, Judges, Moment, OnEvent, Used,
 };
 use verbatim_model::Backend;
-use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::window::RawWindow;
 use verbatim_rule_matcher::{
     Answer, Ask, Class, Happened, HeldFacts, Judge, KnownWindow, Outcome, Question, Table, Told,
 };
 use verbatim_rule_types::{
-    Behaviour, ControlFlag, ControlType, Event, EventFactName, EventRule, FocusKind, MsaaKind,
-    Origin, Pattern, ProgramName, Relative, Text, ToldBy, UiaKind, window_facts,
+    Behaviour, ControlFlag, Event, EventFactName, EventRule, FocusKind, MsaaKind, Origin, Pattern,
+    ProgramName, Relative, ToldBy, UiaKind, window_facts,
 };
 
 use super::Generation;
 use crate::control_behaviours::behaviours::Is;
 use crate::machinery::commands_and_events::event_data::Silence;
-use crate::machinery::commands_and_events::event_judging::{Arrived, Matched, NearWindow, RuleOn};
-use crate::machinery::commands_and_events::uia_events::ElementFacts;
-use crate::machinery::reducer::ByRule;
+use crate::machinery::commands_and_events::event_judging::{
+    Answered, Matched, NearWindow, RuleEvent, RuleOn,
+};
+use crate::machinery::reducer::{ByRule, Decision, Defect};
 
 /// Where the answer comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -526,12 +526,15 @@ window_facts! { further! {} }
 impl Generation {
     /// The rules that match `event` as it arrives, the first for each action. An
     /// event that is no rule's kind costs one look at each rule's kinds, and a fact
-    /// is worked out only once a rule asks for it.
-    pub(in crate::machinery) fn on_arrival(&self, event: &Arrived<'_>) -> Matched<'_> {
+    /// is worked out only once a rule asks for it. A rule that asks what the event never
+    /// brings is a defect, which joins `did`.
+    pub(in crate::machinery) fn on_arrival(
+        &self,
+        event: &RuleEvent<'_>,
+        did: &mut Vec<Decision>,
+    ) -> Matched<'_> {
         let mut matched = Matched::default();
-        let Some(happened) = &event.happened() else {
-            return matched;
-        };
+        let happened = &event.happened();
         let mut table: Table<(), ()> =
             Table::new(self.build(), |()| Vec::new(), |(), ()| false, None);
         let own = table.control(());
@@ -550,15 +553,16 @@ impl Generation {
                     Outcome::Open(asked) => table.round(asked, |table, asked| {
                         for question in asked.iter() {
                             // Another control has no source then.
-                            if let Question::Fact(of, ask) = question
-                                && let Some(told) = self.brought(
-                                    (event.window(), event.program()),
-                                    event.facts(),
-                                    happened,
-                                    ask,
-                                )
-                            {
-                                table.tell(of, told);
+                            let Question::Fact(of, ask) = question else {
+                                continue;
+                            };
+                            match event.answer(ask) {
+                                Answered::Told(told) => table.tell(of, told),
+                                // It is unreadable, as what is told of nothing is.
+                                Answered::Failed => {}
+                                Answered::NotBrought => {
+                                    did.push(Decision::Defect(Defect::NotBrought(ask)));
+                                }
                             }
                         }
                     }),
@@ -573,15 +577,13 @@ impl Generation {
 
     /// The rule `on` that decided about `event` as it arrived, with what the event
     /// brought of its control.
-    pub(in crate::machinery) fn rule_on(&self, on: RuleOn<'_>, event: &Arrived<'_>) -> ByRule {
+    pub(in crate::machinery) fn rule_on(&self, on: RuleOn<'_>, event: &RuleEvent<'_>) -> ByRule {
         let mut table: Table<(), ()> =
             Table::new(self.build(), |()| Vec::new(), |(), ()| false, None);
         let own = table.control(());
-        let happened = event.happened();
-        let window = (event.window(), event.program());
+        // The states are asked too, which no event brings.
         for ask in HeldFacts::ASKS {
-            let brought = |of| self.brought(window, event.facts(), of, ask);
-            if let Some(told) = happened.as_ref().and_then(brought) {
+            if let Some(told) = event.answer(ask).told() {
                 table.tell(own, told);
             }
         }
@@ -616,92 +618,52 @@ impl Generation {
         })
     }
 
-    /// What answers `ask` of an event `happened` in `window`, of the program beside
-    /// it, that brought `brought` of its element, as [`source`] says it does; `None` for what it
-    /// lacks, which is then unreadable.
-    pub(in crate::machinery) fn brought(
+    /// What `window`, which `program` owns, answers `ask`: [`Answered::NotBrought`] for what
+    /// is not asked of a window.
+    pub(in crate::machinery) fn of_window(
         &self,
-        (window, program): (NearWindow<'_>, Option<&ProgramName>),
-        brought: Option<&ElementFacts>,
-        happened: &Happened,
+        window: NearWindow<'_>,
+        program: Option<&ProgramName>,
         ask: Ask,
-    ) -> Option<Told> {
+    ) -> Answered {
         let facts = window.facts();
         let class = |window: &RawWindow| self.class(program, KnownWindow::Read(window));
-        match ask {
-            Ask::RawWindowClass => {
-                let own = class(&facts?.window.raw)?;
-                Some(Told::RawWindowClass(Answer::Is(own.raw)))
-            }
-            Ask::WindowClass => {
-                let own = class(&facts?.window.raw)?;
-                Some(Told::WindowClass(Answer::Is(own.seen)))
-            }
+        let own = || class(&facts?.window.raw);
+        let told = match ask {
+            Ask::RawWindowClass => own().map(|own| Told::RawWindowClass(Answer::Is(own.raw))),
+            Ask::WindowClass => own().map(|own| Told::WindowClass(Answer::Is(own.seen))),
             Ask::ParentWindowClass => {
                 let parent = match window {
                     NearWindow::Of(facts) => facts.parent.as_ref(),
                     NearWindow::None => None,
-                    NearWindow::NotFound => return None,
+                    NearWindow::NotFound => return Answered::Failed,
                 };
-                let parent = match parent {
-                    Some(parent) => Some(class(parent)?),
+                let parent = match parent.map(class) {
+                    Some(None) => return Answered::Failed,
+                    Some(parent) => parent,
                     None => None,
                 };
                 Some(Told::ParentWindowClass(Answer::Is(parent)))
             }
             Ask::TopLevelWindowClass => {
-                let top = class(&facts?.root.raw)?;
-                Some(Told::TopLevelWindowClass(Answer::Is(top)))
+                let top = facts.and_then(|facts| class(&facts.root.raw));
+                top.map(|top| Told::TopLevelWindowClass(Answer::Is(top)))
             }
-            window_facts! { of_window! {} } => further(&facts?.window.raw, ask),
-            Ask::Text(text) => {
-                let brought = brought?;
-                let is = match text {
-                    Text::Name => &brought.name,
-                    Text::AutomationId => &brought.automation_id,
-                    Text::UiaClassName => &brought.class_name,
-                    Text::Framework => &brought.framework,
-                    Text::ProviderDescription => &brought.provider,
-                    Text::Value | Text::Description => return None,
-                };
-                Some(Told::Text(text, Answer::Is(is.clone().ok()?)))
+            window_facts! { of_window! {} } => {
+                facts.and_then(|facts| further(&facts.window.raw, ask))
             }
-            Ask::Role => Some(Told::Role(Answer::Is(brought?.role.ok()??))),
-            Ask::ControlType => {
-                let number = brought?.control_type.ok()??;
-                Some(Told::ControlType(Answer::Is(ControlType::numbered(
-                    number,
-                )?)))
-            }
-            Ask::Supports(Pattern::Text) => {
-                let has = brought?.has_text.ok()? == Some(true);
-                Some(Told::Supports(Pattern::Text, Answer::Is(has)))
-            }
-            Ask::Flag(flag @ ControlFlag::IsWindowContent) => {
-                let is = match happened {
-                    Happened::Msaa {
-                        object_id,
-                        child_id,
-                        ..
-                    } => *object_id == objid::CLIENT && *child_id == CHILDID_SELF,
-                    Happened::MsaaUnnamed(_) => false,
-                    // It has a window of its own, which only an event of the
-                    // element itself brings.
-                    Happened::MsaaToElement(_)
-                    | Happened::Uia(_)
-                    | Happened::UiaChange(_)
-                    | Happened::UiaStatesChange
-                    | Happened::UiaNotification { .. } => brought?.own_window.ok()?.is_some(),
-                };
-                Some(Told::Flag(flag, Answer::Is(is)))
-            }
-            Ask::UnwrappedWindowClass
+            Ask::Text(_)
+            | Ask::Role
+            | Ask::ControlType
+            | Ask::Supports(_)
+            | Ask::Flag(ControlFlag::IsWindowContent)
+            | Ask::UnwrappedWindowClass
             | Ask::ApplicationVersion
             | Ask::States
             | Ask::Presentation
             | Ask::Attributes
-            | Ask::Focus(_)
-            | Ask::Supports(Pattern::Value | Pattern::Selection | Pattern::Table) => None,
-        }
+            | Ask::Focus(_) => return Answered::NotBrought,
+        };
+        told.map_or(Answered::Failed, Answered::Told)
     }
 }

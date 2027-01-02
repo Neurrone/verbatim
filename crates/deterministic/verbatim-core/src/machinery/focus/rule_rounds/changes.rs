@@ -2,15 +2,16 @@
 
 use std::sync::Arc;
 
-use verbatim_protocol::peer::tell::{Changed, StateBy};
+use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow};
 use verbatim_rule_matcher::{Answer, Happened, Told};
 use verbatim_rule_types::{MsaaKind, Property};
 
 use super::{Brought, Left, Rounds, Wanted, element_told, msaa_found, settled};
 use crate::control_behaviours::behaviours::Through;
-use crate::machinery::commands_and_events::event::{Event, SourceEvent};
+use crate::machinery::commands_and_events::event::Event;
 use crate::machinery::commands_and_events::event_data::On;
+use crate::machinery::commands_and_events::event_judging::Tried;
 use crate::machinery::commands_and_events::event_names::{ChangedProperty, Named};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::still_current::AsOf;
@@ -18,8 +19,6 @@ use crate::machinery::focus::{Focus, Place};
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::object::Control;
 use crate::machinery::reducer::ByRule;
-use crate::machinery::settings_apps_and_rules::rules::Generation;
-use crate::machinery::settings_apps_and_rules::rules::source::is_of_outpost;
 
 /// A change of a control of the focus ancestry, on which alone a rule waits for the
 /// turn.
@@ -57,16 +56,26 @@ impl<'a> OfChange<'a> {
     }
 }
 
-/// A change of a control as its rules judge it, all of it made of the one control.
+/// A change of a control and what Core holds of it, all of it of the one control.
 struct Changing<'a> {
-    by: &'a Generation,
-    happened: Happened,
-    brought: Brought<'a>,
+    change: Change<'a>,
     /// What Core holds of it that is so still.
     held: Vec<Told>,
     identity: Option<Identity>,
     window: NodeWindow,
     node: Option<NodeRef>,
+}
+
+/// The change, as its rules judge it.
+enum Change<'a> {
+    /// A reader told it.
+    Told(&'a Event),
+    /// Core made it.
+    Made {
+        happened: Happened,
+        /// The control's window as its own read gave it.
+        raw: Option<RawWindow>,
+    },
 }
 
 /// The rule that refuses this change of a control of the focus ancestry, once Core has
@@ -78,28 +87,19 @@ pub(in crate::machinery) async fn refused_change(
     change: OfChange<'_>,
 ) -> Result<Option<ByRule>, Left> {
     let OfChange { at, came } = change;
-    let in_force = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
+    let named = match came {
+        Came::Told(event) => event.named(),
+        Came::Made(changed) => Named::Change(changed),
+    };
     let changing = cx.with(false, |shared| {
         let focus = shared.core.focus();
         let control = focus.entry(&at)?.control();
-        let (by, named, happened, brought, mut held) = match came {
-            Came::Told(event) => {
-                let brought = Brought::Change {
-                    window: event.window(),
-                    facts: event.facts(),
-                };
-                let happened = told(event, control.identity.as_ref())?;
-                let (by, named) = (event.generation(), event.named());
-                (by, named, happened, brought, Vec::new())
-            }
+        let (change, mut held) = match came {
+            Came::Told(event) => (Change::Told(event), Vec::new()),
             Came::Made(changed) => {
                 let (happened, held) = made(changed, control)?;
-                let brought = Brought::Read {
-                    facts: None,
-                    raw: control.read.raw_window().or_empty().cloned(),
-                };
-                let named = Named::Change(changed);
-                (&*in_force, named, happened, brought, held)
+                let raw = control.read.raw_window().or_empty().cloned();
+                (Change::Made { happened, raw }, held)
             }
         };
         // Core has just read both for a change of the states, and neither for another.
@@ -109,9 +109,7 @@ pub(in crate::machinery) async fn refused_change(
         }
         let node = focus.node_at(&at)?.if_found();
         Some(Changing {
-            by,
-            happened,
-            brought,
+            change,
             held,
             identity: control.identity.clone(),
             window: control.window().clone(),
@@ -121,21 +119,29 @@ pub(in crate::machinery) async fn refused_change(
     let Some(changing) = changing else {
         return Ok(None);
     };
-    // The gate and the listener judged none of these as it arrived.
-    let is_ungated = match came {
-        Came::Told(_) => is_of_outpost(changing.happened.event()),
-        Came::Made(_) => true,
+    let window = &changing.window;
+    let in_force = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
+    let (by, happened, program, brought, wanted) = match changing.change {
+        Change::Told(event) => {
+            let Some(event) = event.for_rules(window) else {
+                return Ok(None);
+            };
+            let wanted = match event.tried() {
+                Tried::AsItArrived => Wanted::TurnRefusal,
+                Tried::ByNobody => Wanted::AnyRefusal,
+            };
+            let (by, happened, program) = (event.by(), event.happened(), event.program());
+            (by, happened, program, Brought::Event(event), wanted)
+        }
+        Change::Made { happened, raw } => {
+            let brought = Brought::Read { facts: None, raw };
+            let program = window.program.name();
+            (&*in_force, happened, program, brought, Wanted::AnyRefusal)
+        }
     };
-    let program = changing.window.program.name();
-    let judged = (changing.happened, program, changing.brought);
-    let about = (changing.identity, &changing.window, changing.node);
-    let mut rounds = Rounds::on(cx, changing.by, judged, about);
+    let about = (changing.identity, window, changing.node);
+    let mut rounds = Rounds::on(cx, by, (happened, program, brought), about);
     rounds.tell(changing.held);
-    let wanted = if is_ungated {
-        Wanted::AnyRefusal
-    } else {
-        Wanted::TurnRefusal
-    };
     rounds.matching(cx, wanted).await
 }
 
@@ -170,30 +176,4 @@ fn made(changed: ChangedProperty, control: &Control) -> Option<(Happened, Vec<To
         }
         Through::Window => None,
     }
-}
-
-/// What the rules know of `event`, a change of the control `identity`, `None` for a
-/// kind that none is judged on.
-fn told(event: &Event, identity: Option<&Identity>) -> Option<Happened> {
-    let changed = match event.source() {
-        SourceEvent::Msaa(event) => {
-            let ids = identity.and_then(Identity::event_ids);
-            return Some(msaa_found(event.event().rule_kind()?, ids));
-        }
-        SourceEvent::UiaFollowed(event) => event.changed()?,
-        SourceEvent::MsaaCaret(_)
-        | SourceEvent::UiaDesktop(_)
-        | SourceEvent::Terminal(_)
-        | SourceEvent::Hung(_) => return None,
-    };
-    Some(Happened::UiaChange(match changed {
-        Changed::Name => Property::Name,
-        Changed::Value => Property::Value,
-        Changed::Description => Property::HelpText,
-        Changed::ItemStatus => Property::ItemStatus,
-        Changed::States(StateBy::ToggleState) => Property::ToggleState,
-        Changed::States(StateBy::IsEnabled) => Property::IsEnabled,
-        Changed::States(StateBy::ExpandState) => Property::ExpandState,
-        Changed::Suggestions => return None,
-    }))
 }

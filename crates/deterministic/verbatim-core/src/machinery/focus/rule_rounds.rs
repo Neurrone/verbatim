@@ -38,8 +38,7 @@ use super::rules_request::{Answered, Asked, Learned, Told as Learnt, is_focused,
 use crate::control_behaviours::behaviours::UiaFacts;
 use crate::features::CandidateRead;
 use crate::machinery::commands_and_events::event_data::Silence;
-use crate::machinery::commands_and_events::event_judging::{NearWindow, RuleOn};
-use crate::machinery::commands_and_events::uia_events::ElementFacts;
+use crate::machinery::commands_and_events::event_judging::{NearWindow, RuleEvent, RuleOn};
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::object::Control;
@@ -162,11 +161,8 @@ enum Brought<'a> {
         /// The window as the control's own read gave it, `None` where it gave none.
         raw: Option<RawWindow>,
     },
-    /// What the event of its change carried, and its window.
-    Change {
-        window: NearWindow<'a>,
-        facts: Option<&'a ElementFacts>,
-    },
+    /// What the event of its change carried.
+    Event(RuleEvent<'a>),
 }
 
 /// A rule tried.
@@ -616,16 +612,30 @@ impl<'a> Rounds<'a> {
 
     /// What the event or the one read brought of the object answers `ask`, if it does.
     fn brought(&self, ask: Ask) -> Option<Told> {
-        let (window, brought, raw) = match &self.brought {
-            Brought::Read { facts, raw } => {
-                let window = facts.map_or(NearWindow::NotFound, NearWindow::Of);
-                (window, None, raw.as_ref())
-            }
-            Brought::Change { window, facts } => (*window, *facts, None),
+        let (facts, raw) = match &self.brought {
+            Brought::Event(event) => return event.answer(ask).told(),
+            Brought::Read { facts, raw } => (*facts, raw.as_ref()),
         };
-        let window = (window, self.program.as_ref());
-        let told = self.by.brought(window, brought, &self.happened, ask);
-        told.or_else(|| self.of_raw(raw?, ask))
+        if ask == Ask::Flag(ControlFlag::IsWindowContent) {
+            let is = match self.happened {
+                Happened::Msaa {
+                    object_id,
+                    child_id,
+                    ..
+                } => object_id == objid::CLIENT && child_id == CHILDID_SELF,
+                Happened::MsaaUnnamed(_) => false,
+                // Its own read has told it.
+                Happened::MsaaToElement(_)
+                | Happened::Uia(_)
+                | Happened::UiaChange(_)
+                | Happened::UiaStatesChange
+                | Happened::UiaNotification { .. } => return None,
+            };
+            return Some(Told::Flag(ControlFlag::IsWindowContent, Answer::Is(is)));
+        }
+        let window = facts.map_or(NearWindow::NotFound, NearWindow::Of);
+        let told = self.by.of_window(window, self.program.as_ref(), ask);
+        told.told().or_else(|| self.of_raw(raw?, ask))
     }
 
     /// The rule `rule` of `module`, which decided about the object.

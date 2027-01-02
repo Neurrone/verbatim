@@ -7,7 +7,7 @@
 //! is released all the same.
 
 use verbatim_model::property::{Property, props};
-use verbatim_protocol::peer::tell::Changed;
+use verbatim_protocol::peer::tell::{Changed, StateBy};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     AppFailure, AppName, Cached, Checked, DesktopElement, DesktopEvent, DesktopTell, EventKind,
@@ -15,14 +15,16 @@ use verbatim_protocol::peer::{
     OutpostTell, ProcessKey, Program, TerminalTell, UiaFocusTell, UiaForRules,
 };
 use verbatim_rule_matcher::Happened;
-use verbatim_rule_types::ProgramName;
+use verbatim_rule_types::{ProgramName, Property as OfRules, UiaPlainKind};
 
 use self::other::Other;
 use super::event::{EventElement, EventObject, HungWindow, SourceEvent, ToldIn};
 use super::event_data::On;
+use super::event_judging::{NearWindow, RuleEvent};
 use super::event_names::Named;
 use crate::machinery::focus::{FocusHandle, FocusView, WhichControl};
 use crate::machinery::reducer::{Decision, Defect, Dropped};
+use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 /// A property as an event brought it: its value, none, or why its read failed.
 pub(in crate::machinery) type Read<P> = Result<Option<<P as Property>::Value>, AppFailure>;
@@ -133,6 +135,12 @@ impl UiaFocus {
     /// The program its window is of.
     pub(in crate::machinery) fn program(&self) -> Option<&ProgramName> {
         owner(&self.element)
+    }
+
+    /// It as the rules of `by` see it.
+    pub(in crate::machinery) fn for_rules<'a>(&'a self, by: &'a Generation) -> RuleEvent<'a> {
+        let window = (NearWindow::Of(&self.window), self.program());
+        RuleEvent::uia(Happened::Uia(UiaPlainKind::Focus), &self.facts, window, by)
     }
 }
 
@@ -305,8 +313,16 @@ impl UiaDesktopEvent {
         }
     }
 
-    /// What the rules know of it, `None` for a kind that no rule is judged on.
-    pub(in crate::machinery) fn happened(&self) -> Option<Happened> {
+    /// It as the rules of `by` see it, `None` for a kind that no rule can name.
+    pub(in crate::machinery) fn for_rules<'a>(
+        &'a self,
+        by: &'a Generation,
+    ) -> Option<RuleEvent<'a>> {
+        let window = (self.window(), self.program());
+        Some(RuleEvent::uia(self.happened()?, &self.facts, window, by))
+    }
+
+    fn happened(&self) -> Option<Happened> {
         let known = |event: &DesktopEvent| {
             event.for_rules().map(|what| match what {
                 UiaForRules::Plain(kind) => Happened::Uia(kind),
@@ -344,6 +360,11 @@ impl UiaDesktopEvent {
                 (window, program.key)
             }
         }
+    }
+
+    /// Its window, as it is judged by it.
+    pub(in crate::machinery) const fn window(&self) -> NearWindow<'_> {
+        NearWindow::told(self.told_in().0)
     }
 
     /// The program its window is of, or for an element in no window the one that serves
@@ -507,6 +528,31 @@ impl UiaFollowedEvent {
             Followed::Property(_, facts) => Some(facts),
             Followed::Text | Followed::Caret => None,
         }
+    }
+
+    /// It as the rules of `by` see it, whose control's window is of `program`, as a follow
+    /// names only a process. `None` for what no rule can name.
+    pub(super) const fn for_rules<'a>(
+        &'a self,
+        program: Option<&'a ProgramName>,
+        by: &'a Generation,
+    ) -> Option<RuleEvent<'a>> {
+        let (changed, facts) = match &self.said {
+            Followed::Property(changed, facts) => (*changed, facts),
+            Followed::Text | Followed::Caret => return None,
+        };
+        let changed = match changed {
+            Changed::Name => OfRules::Name,
+            Changed::Value => OfRules::Value,
+            Changed::Description => OfRules::HelpText,
+            Changed::ItemStatus => OfRules::ItemStatus,
+            Changed::States(StateBy::ToggleState) => OfRules::ToggleState,
+            Changed::States(StateBy::IsEnabled) => OfRules::IsEnabled,
+            Changed::States(StateBy::ExpandState) => OfRules::ExpandState,
+            Changed::Suggestions => return None,
+        };
+        let window = (NearWindow::told(self.window.found()), program);
+        Some(RuleEvent::followed(changed, facts, window, by))
     }
 
     /// The control it is about.

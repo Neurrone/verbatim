@@ -424,17 +424,18 @@ impl Shared {
         rules: Arc<Generation>,
         background: Background,
     ) {
+        let mut did = Vec::new();
         let judged = event.and_then(|event| {
-            let did = event_judging::uia_event(&event, &rules, background)?;
-            Ok((event, did))
+            event_judging::uia_event(&event, &rules, background, &mut did)?;
+            Ok(event)
         });
-        let (event, did) = match judged {
-            Ok(judged) => judged,
-            Err(why) => return self.log_of(cause.trace(), why),
-        };
-        if let Some(did) = did {
+        for did in did {
             self.log_of(cause.trace(), did);
         }
+        let event = match judged {
+            Ok(event) => event,
+            Err(why) => return self.log_of(cause.trace(), why),
+        };
         let event = Event::new(SourceEvent::UiaDesktop(event), rules);
         self.arrive(Arrival {
             kind,

@@ -13,10 +13,10 @@ use verbatim_protocol::peer::{
 };
 
 use super::event_data::{FeatureEvent, On, chosen_told};
-use super::event_judging::NearWindow;
+use super::event_judging::{NearWindow, RuleEvent};
 use super::event_names::Named;
 use super::msaa_events::queued::{MsaaCaret, MsaaEvent};
-use super::uia_events::{ElementFacts, TerminalEvent, UiaDesktopEvent, UiaFollowedEvent};
+use super::uia_events::{TerminalEvent, UiaDesktopEvent, UiaFollowedEvent};
 use crate::control_behaviours::behaviours::Judged;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::{FocusView, WhichControl, WhichFocus};
@@ -192,14 +192,21 @@ impl Event {
         Self { source, rules }
     }
 
-    /// It as its source told it.
-    pub(in crate::machinery) const fn source(&self) -> &SourceEvent {
-        &self.source
-    }
-
-    /// The rules it is judged by.
-    pub(in crate::machinery) fn generation(&self) -> &Generation {
-        &self.rules
+    /// It as the rules see it at its turn, about a control of the focus ancestry whose window
+    /// is `of`, `None` for one that no rule is judged on then. That window has the program.
+    pub(in crate::machinery) fn for_rules<'a>(
+        &'a self,
+        of: &'a NodeWindow,
+    ) -> Option<RuleEvent<'a>> {
+        let program = of.program.name();
+        match &self.source {
+            SourceEvent::Msaa(event) => event.for_rules(program, &self.rules),
+            SourceEvent::UiaFollowed(event) => event.for_rules(program, &self.rules),
+            SourceEvent::MsaaCaret(_)
+            | SourceEvent::UiaDesktop(_)
+            | SourceEvent::Terminal(_)
+            | SourceEvent::Hung(_) => None,
+        }
     }
 
     /// NVDA's name for it.
@@ -275,23 +282,6 @@ impl Event {
             SourceEvent::UiaFollowed(event) => event.told_in(),
             SourceEvent::Terminal(event) => event.told_in(),
             SourceEvent::Hung(hung) => (Ok(Some(&hung.window)), hung.process),
-        }
-    }
-
-    /// Its window, as it is judged by it.
-    pub(in crate::machinery) const fn window(&self) -> NearWindow<'_> {
-        NearWindow::told(self.told_in().0)
-    }
-
-    /// What it brought of its element, `None` for a kind that brings nothing.
-    pub(in crate::machinery) const fn facts(&self) -> Option<&ElementFacts> {
-        match &self.source {
-            SourceEvent::UiaDesktop(event) => Some(event.facts()),
-            SourceEvent::UiaFollowed(event) => event.facts(),
-            SourceEvent::Msaa(_)
-            | SourceEvent::MsaaCaret(_)
-            | SourceEvent::Terminal(_)
-            | SourceEvent::Hung(_) => None,
         }
     }
 

@@ -13,7 +13,7 @@ use verbatim_rule_types::{
 };
 
 use super::{Generation, Generations};
-use crate::machinery::commands_and_events::event_judging::Arrived;
+use crate::machinery::commands_and_events::event_judging::{HookWindow, RuleEvent};
 use crate::machinery::jobs::work::WindowRead;
 
 /// The rules of one module, `name`: a refusal the listener judges, `early`,
@@ -184,7 +184,7 @@ event = "allow-any-source"
         facts: facts.clone(),
         program: fixtures::program(fixtures::RUN),
     };
-    let arrived = Arrived::win_event(&tell, Some(&read)).expect("a window read");
+    let window = HookWindow::read(&tell, Some(&read)).expect("a window read");
     for (build, holds) in [
         (Some(21_999), false),
         (Some(22_000), true),
@@ -200,11 +200,14 @@ event = "allow-any-source"
             assert_eq!(of.on(None).backend(&plum), denied, "{build:?}");
             let backend = of.on(None).backend(&facts);
             assert_eq!(backend, holds.then_some(Backend::Uia), "{build:?}");
+            let event = RuleEvent::msaa(tell.event, tell.ids, window, of).expect("a rule's kind");
+            let mut did = Vec::new();
             assert_eq!(
-                of.on_arrival(&arrived).allows_any_source.is_some(),
+                of.on_arrival(&event, &mut did).allows_any_source.is_some(),
                 holds,
                 "{build:?}"
             );
+            assert_eq!(did, []);
             assert_eq!(of.window_rules().windows_build, build);
         }
     }
