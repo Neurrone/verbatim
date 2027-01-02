@@ -37,8 +37,9 @@
 //! (`xtask/src/map.rs`), which the builder agent reads before searching.
 //!
 //! At its end it names what it did not check: the tests that did not run, as
-//! those that read a recording still awaited (`xtask/src/not_run.rs`), and, as
-//! its last line, the files that are not committed ([`uncommitted`]).
+//! those that read a recording still awaited (`xtask/src/not_run.rs`); the
+//! changed files that no step builds or tests ([`not_built`]); and, as its last
+//! line, the files that are not committed ([`uncommitted`]).
 //!
 //! `cargo xtask check --commit <commit>` prints the plan for the files
 //! that one commit changed, read against the working tree, and runs
@@ -95,7 +96,21 @@ pub fn run(rest: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let root = crate::workspace_root();
-    let ended = plan_and_run(root, &change);
+    let changed = match change {
+        Change::Commit(commit) => commit_files(root, commit),
+        Change::Branch(base) => changed_files(root, base),
+    };
+    let changed = match changed {
+        Ok(changed) => changed,
+        Err(error) => {
+            eprintln!("xtask check: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let ended = plan_and_run(root, &change, &changed);
+    if let Some(files) = not_built(&changed) {
+        println!("xtask check: changed, but not built or tested here: {files}");
+    }
     if matches!(change, Change::Branch(_)) {
         match uncommitted(root) {
             Ok(files) if files.is_empty() => {}
@@ -110,6 +125,34 @@ pub fn run(rest: &[String]) -> ExitCode {
         }
     }
     ended
+}
+
+/// The files among `changed` that no step of `check` or `ci` builds or tests, on
+/// one line: the scripts, those among the documents too, and the code of the
+/// `uia-facts` workspace, with what builds it. A package that only holds or
+/// names one is tested as its reader, which runs nothing of it.
+fn not_built(changed: &[String]) -> Option<String> {
+    let (mut facts, mut scripts): (Vec<String>, Vec<String>) = changed
+        .iter()
+        .cloned()
+        .partition(|file| file.starts_with("uia-facts/"));
+    let script = |file: &String| {
+        let extension = Path::new(file).extension();
+        extension.is_some_and(|extension| extension == "py" || extension == "ps1")
+    };
+    facts.retain(|file| !reach::is_document(file));
+    scripts.retain(script);
+    let mut parts = Vec::new();
+    if !scripts.is_empty() {
+        parts.push(shortened(&scripts));
+    }
+    if !facts.is_empty() {
+        parts.push(format!(
+            "{}, which uia-facts/build.ps1 builds",
+            shortened(&facts)
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// The files with changes that no commit holds, which the check tests and a
@@ -129,9 +172,9 @@ fn shortened(files: &[String]) -> String {
     }
 }
 
-/// Plans for `change` in the workspace at `root`, and runs the plan, or only
-/// prints one commit's.
-fn plan_and_run(root: &Path, change: &Change<'_>) -> ExitCode {
+/// Plans for `change`, whose files are `changed`, in the workspace at `root`,
+/// and runs the plan, or only prints one commit's.
+fn plan_and_run(root: &Path, change: &Change<'_>, changed: &[String]) -> ExitCode {
     let only_plan = matches!(change, Change::Commit(_));
     let started = Instant::now();
     if !only_plan {
@@ -154,10 +197,6 @@ fn plan_and_run(root: &Path, change: &Change<'_>) -> ExitCode {
         }
     };
     let planned = Workspace::from_metadata(&metadata).and_then(|workspace| {
-        let changed = match change {
-            Change::Commit(commit) => commit_files(root, commit)?,
-            Change::Branch(base) => changed_files(root, base)?,
-        };
         let tracked = git(root, &["ls-files", "-z"])?;
         let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
         let known = reach::with_folders(
@@ -168,8 +207,8 @@ fn plan_and_run(root: &Path, change: &Change<'_>) -> ExitCode {
                 .filter(|file| !file.is_empty()),
         );
         let reads = reach::reads(&workspace, &reach::sources(root, &workspace)?, &known);
-        let settled = settled(root, change, &workspace, &changed)?;
-        let plan = reach::plan(&workspace, &reads, &changed, &settled);
+        let settled = settled(root, change, &workspace, changed)?;
+        let plan = reach::plan(&workspace, &reads, changed, &settled);
         Ok((plan, workspace))
     });
     let (reach, workspace) = match planned {
@@ -560,6 +599,27 @@ mod tests {
                 &["doctests"]
             ]
             .concat()
+        );
+    }
+
+    /// A changed script, and a file of `uia-facts` that is no document, are
+    /// named as not built, on one line; no other file is.
+    #[test]
+    fn a_changed_file_that_no_step_builds_is_named() {
+        let named = |files: &[&str]| {
+            let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+            not_built(&files)
+        };
+        let built = ["crates/a/src/lib.rs", "uia-facts/readme.md", "docs/a.md"];
+        assert_eq!(named(&built), None);
+        let facts =
+            "uia-facts/a-fact/src/main.rs, uia-facts/build.ps1, which uia-facts/build.ps1 builds";
+        let changed = ["uia-facts/a-fact/src/main.rs", "uia-facts/build.ps1"];
+        assert_eq!(named(&changed), Some(facts.to_owned()));
+        let scripts = ["docs/list.py", "vm/scripts/park.ps1"];
+        assert_eq!(
+            named(&[&built[..], &scripts, &changed].concat()),
+            Some(format!("docs/list.py, vm/scripts/park.ps1; {facts}"))
         );
     }
 
