@@ -20,7 +20,8 @@
 //! failed run's folder is moved to `target/e2e-runs/<scenario>-<run>`,
 //! where the runs after it cannot overwrite it. The command empties
 //! `target/e2e-runs` as it starts, so everything there is from its own
-//! runs. A line per run, with how long it took, is printed as it ends, and
+//! runs, and refuses to start while another command runs scenarios in this
+//! checkout ([`crate::batch_lock`]). A line per run, with how long it took, is printed as it ends, and
 //! the command fails when any run failed. Verbatim's executables are built
 //! before the first run, so the build the suite makes in its first scenario
 //! finds nothing to do (Claude, 2026-12-20). The first run after a build
@@ -49,6 +50,7 @@ use verbatim_e2e::scenario::{REWRITE, SHARED_PACKAGES, refuse_beside_the_users_v
 use xtask::workspace_root;
 
 use crate::agent::{Agent, ENDPOINT, PORT};
+use crate::batch_lock::BatchLock;
 
 /// An agent's address on another machine, and the folder there holding the
 /// Verbatim it launches.
@@ -84,7 +86,10 @@ const KEPT_LEVEL: &str = "detailed";
 /// Runs the scenarios.
 pub fn run(args: &[String]) -> ExitCode {
     let level = std::env::var(verbatim_e2e::run_recording::RECORD_ENV).ok();
-    let asked = match parse(args).and_then(|asked| kept_at(asked, level.as_deref())) {
+    let asked = match parse(args)
+        .and_then(known)
+        .and_then(|asked| kept_at(asked, level.as_deref()))
+    {
         Ok(asked) => asked,
         Err(message) => {
             eprintln!("{message}");
@@ -213,6 +218,16 @@ fn add_local_only(scenarios: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// `asked`, unless it names a scenario that there is not: each name becomes
+/// that of a log and of the folders a run's artifacts are moved between.
+fn known(asked: Asked) -> Result<Asked, String> {
+    let unknown = |name: &&String| verbatim_e2e::registry::find(name).is_none();
+    match asked.scenarios.iter().find(unknown) {
+        Some(name) => Err(format!("no scenario is named {name}")),
+        None => Ok(asked),
+    }
+}
+
 /// `asked`, unless it keeps a recording and `level`, the level the
 /// environment asks for, is another than [`KEPT_LEVEL`].
 fn kept_at(asked: Asked, level: Option<&str>) -> Result<Asked, String> {
@@ -239,6 +254,7 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
     } = asked;
     let (runs, remote) = (*runs, remote.as_ref());
     let root = workspace_root();
+    let _batch = BatchLock::take(&root.join("target"))?;
     if remote.is_none() {
         refuse_beside_the_users_verbatim().map_err(|error| error.to_string())?;
         crate::agent::build(root)?;
@@ -508,7 +524,8 @@ mod tests {
     use std::fs;
 
     use super::{
-        Asked, KEPT_LEVEL, Kept, RunResult, keep_artifacts, kept_at, outcome, parse, recordings,
+        Asked, KEPT_LEVEL, Kept, RunResult, keep_artifacts, kept_at, known, outcome, parse,
+        recordings,
     };
 
     fn args(values: &[&str]) -> Vec<String> {
@@ -531,6 +548,19 @@ mod tests {
         assert_eq!(
             parse(&args(&["a", "--runs", "3", "b"])),
             Ok(asked(&["a", "b"], 3))
+        );
+    }
+
+    /// A name that is no scenario's, which could be a path to a folder to move,
+    /// is refused.
+    #[test]
+    fn a_name_that_is_no_scenarios_is_refused() {
+        let named = asked(&["review_word"], 1);
+        assert_eq!(known(named), Ok(asked(&["review_word"], 1)));
+        let path = asked(&["review_word", r"..\..\crates"], 1);
+        assert_eq!(
+            known(path),
+            Err(r"no scenario is named ..\..\crates".to_owned())
         );
     }
 

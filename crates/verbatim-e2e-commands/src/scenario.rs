@@ -13,6 +13,7 @@ use verbatim_scenario::{accept, speech};
 use xtask::workspace_root;
 
 use crate::agent::{self, Agent};
+use crate::batch_lock::BatchLock;
 use crate::notepads;
 
 const USAGE: &str =
@@ -59,6 +60,7 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
         ));
     }
     let root = workspace_root();
+    let _batch = BatchLock::take(&root.join("target"))?;
     agent::build(root)?;
     let logs = root.join(r"target\nvda-agent");
     fs::create_dir_all(&logs).map_err(|error| format!("{}: {error}", logs.display()))?;

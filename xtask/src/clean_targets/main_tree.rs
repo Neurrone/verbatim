@@ -23,7 +23,9 @@
 //! folder (one with a `CACHEDIR.TAG`), that holds cargo's `.cargo-lock`.
 //! Nothing is deleted while cargo builds in a profile folder (it holds the
 //! profile's locks) or an end-to-end run holds `target/e2e-run.lock`
-//! (`crates/verbatim-e2e/src/registry.rs`); this command holds every one of
+//! (`crates/verbatim-e2e/src/registry.rs`), or the command that runs several
+//! holds `target/e2e-batch.lock` between them
+//! (`crates/verbatim-e2e-commands/src/batch_lock.rs`); this command holds every one of
 //! them, without waiting, while it deletes, so a build started meanwhile
 //! waits for it.
 
@@ -36,8 +38,8 @@ use std::path::{Path, PathBuf};
 /// builds there.
 const CARGO_LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
 
-/// The end-to-end runner's lock, in `target`.
-const RUN_LOCK: &str = "e2e-run.lock";
+/// The end-to-end runner's locks, in `target`: a run's, and a batch's.
+const RUN_LOCKS: [&str; 2] = ["e2e-run.lock", "e2e-batch.lock"];
 
 /// The package whose units hold eSpeak NG's build, their folder's name in a
 /// profile's `build`.
@@ -213,12 +215,12 @@ fn list_folder(folder: &Path) -> io::Result<Vec<Entry>> {
 }
 
 /// Takes, without waiting, every cargo lock of `profiles` and the
-/// end-to-end run lock in `target`; the error names one held elsewhere.
+/// end-to-end run's locks in `target`; the error names one held elsewhere.
 fn take_locks(target: &Path, profiles: &[Profile]) -> Result<Vec<File>, String> {
     let paths = profiles
         .iter()
         .flat_map(|profile| CARGO_LOCKS.map(|lock| profile.path.join(lock)))
-        .chain([target.join(RUN_LOCK)]);
+        .chain(RUN_LOCKS.map(|lock| target.join(lock)));
     let mut held = Vec::new();
     for path in paths {
         // A lock file that does not exist is held by no one.
@@ -624,9 +626,16 @@ mod tests {
         let debug = make_target(&target);
         assert_eq!(clean(temp.path(), true), Ok((12, true)));
         assert!(!cleared(&target), "a dry run deletes nothing");
-        for lock in [debug.join(".cargo-lock"), target.join("e2e-run.lock")] {
+        let locks = [
+            debug.join(".cargo-lock"),
+            target.join("e2e-run.lock"),
+            target.join("e2e-batch.lock"),
+        ];
+        for lock in locks {
             let held = File::options()
                 .write(true)
+                .create(true)
+                .truncate(false)
                 .open(&lock)
                 .expect("open a lock");
             held.lock().expect("hold the lock");

@@ -32,6 +32,7 @@
 )]
 
 mod agent;
+mod batch_lock;
 mod group;
 mod label;
 mod local_e2e;

@@ -15,6 +15,7 @@ use std::process::{Child, Command, ExitCode};
 use std::thread;
 
 use crate::agent::{Agent, ENDPOINT, PORT};
+use crate::batch_lock::BatchLock;
 use crate::label::Label;
 use std::time::Duration;
 use verbatim_e2e::scenario::{
@@ -181,6 +182,7 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
         args,
         std::env::var_os("VERBATIM_E2E_VERBATIM_EXE").is_some(),
     )?;
+    let _batch = BatchLock::take(&workspace_root().join("target"))?;
     refuse_beside_the_users_verbatim().map_err(|error| error.to_string())?;
     let name = asked.name;
     let folder = (asked.label).made_anew(&workspace_root().join("target").join("perf"))?;
