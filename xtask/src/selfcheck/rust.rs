@@ -46,11 +46,26 @@ const GROWING: [&str; 23] = [
     "WindowFact",
 ];
 
+/// Where the bracket closes that was opened just before `code`, which has no strings or
+/// comments: its place, or the end of `code` where it does not close there.
+fn closing(code: &str) -> usize {
+    let mut open = 1_usize;
+    code.find(|character| {
+        match character {
+            '(' => open += 1,
+            ')' => open -= 1,
+            _ => {}
+        }
+        open == 0
+    })
+    .unwrap_or(code.len())
+}
+
 /// The type of [`GROWING`] whose cases a `matches!` of `code` names. One whose cases
 /// begin on a later line than its `matches!` is not found.
 fn silent_new_case(code: &str) -> Option<&'static str> {
     let (_, tested) = code.split_once("matches!(")?;
-    let named = tested.split("::").filter_map(|before| {
+    let named = tested[..closing(tested)].split("::").filter_map(|before| {
         before
             .rsplit(|character: char| !(character.is_alphanumeric() || character == '_'))
             .next()

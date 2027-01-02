@@ -285,6 +285,7 @@ fn a_matches_over_a_type_that_grows_is_a_prompt() {
         let a = matches!(api, Some((Api::Of(Backend::Msaa), _)));\n\
         let a = matches!(role, Role::Menu);\n\
         let a = matches!(why, LastEvent::Gone);\n\
+        let a = matches!(role, Role::Menu) && kind == EventKind::Show;\n\
         let a = match kind { EventKind::Show => true, EventKind::Hide => false };\n\
         // matches!(kind, EventKind::Show)\n";
     let corpus = corpus(&[], &[], "");
