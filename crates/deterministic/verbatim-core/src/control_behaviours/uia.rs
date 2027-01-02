@@ -1,13 +1,29 @@
 //! UI Automation's overlays and its part of their choice, as
 //! `NVDAObjects/UIA/__init__.py` holds them: which behaviours an element
-//! takes (`findOverlayClasses`, 1221 to 1497), and its override of how an
-//! ancestor is presented.
+//! takes (`findOverlayClasses`, 1221 to 1497), its override of how an
+//! ancestor is presented, and its handler of a notification.
 
 use verbatim_model::{Role, State};
 
 use super::behaviours::{Behaviours, ClassRead, Is};
 use crate::features::announcement::Presented;
+use crate::features::announcement::focus_text::text_or_blank;
 use crate::features::announcement::presentation::Presentation;
+use crate::machinery::commands_and_events::event_data::{Notification, On, SpokenIn};
+use crate::machinery::commands_and_events::events::{Ended, Verdict};
+use crate::machinery::cx::Cx;
+
+/// `event_UIA_notification`, 2528 to 2557: the text of a notification of the program
+/// that has the focus, or of one that a rule takes from any source.
+// TODO(port): one marked "most recent" stops earlier speech.
+#[expect(clippy::missing_errors_doc, reason = "it never fails")]
+pub async fn notification(cx: &mut Cx, _on: &On, told: &Notification) -> Result<Verdict, Ended> {
+    if told.text().is_empty() || !cx.read_for(SpokenIn::has_focus, told.spoken_in()) {
+        return Ok(Verdict::Pass);
+    }
+    cx.say([text_or_blank(told.text())]);
+    Ok(Verdict::Pass)
+}
 
 /// UI Automation's `findOverlayClasses` (1222 to 1480).
 // TODO(port): every predicate before editable text: placeholder menu

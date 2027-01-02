@@ -9,7 +9,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::lists::runs_list;
-use super::{ran, rig, top};
+use super::{passed, ran, rig, top};
 use crate::features::announcement::Name;
 use crate::machinery::commands_and_events::events::{Entry, HookAnswer, Hooked};
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
@@ -222,7 +222,11 @@ fn a_told_notification_carries_what_it_said() {
         rig.heard_pumped(tell),
         ["say Saved ActionCompleted ImportantMostRecent save"]
     );
-    assert_eq!(ran(&mut rig), top(1));
+    let [hooks, probes] = top(1);
+    assert_eq!(
+        ran(&mut rig),
+        [hooks, passed(1, "uia::notification"), probes]
+    );
 }
 
 /// A name and a description that changed of the focus are its new values, each

@@ -4,14 +4,14 @@
 
 pub mod selection;
 
-use verbatim_model::{Message, TextUnit};
+use verbatim_model::TextUnit;
 use verbatim_protocol::peer::batch::{EffectTest, PointOf};
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
 use verbatim_text::one_character;
 
 use super::CommandName;
-use super::announcement::focus_text::is_blank;
+use super::announcement::focus_text::text_or_blank;
 use crate::control_behaviours::behaviours::Is;
 use crate::core::Core;
 use crate::machinery::commands_and_events::caret::{
@@ -316,10 +316,8 @@ pub async fn value_change(cx: &mut Cx, on: &On, _change: &ValueChange) -> Result
 fn spoken(text: &str, unit: TextUnit) -> Span {
     if let Some(one) = spelt(text, unit) {
         Span::character(one)
-    } else if is_blank(text) {
-        Span::message(Message::Blank)
     } else {
-        Span::text(text)
+        text_or_blank(text)
     }
 }
 

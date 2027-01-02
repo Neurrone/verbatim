@@ -1,11 +1,13 @@
 //! The kinds whose handlers are lent what the event's tell brought.
 
 use verbatim_model::{NotificationKind, NotificationProcessing};
-use verbatim_protocol::peer::DesktopEvent;
+use verbatim_protocol::peer::{DesktopEvent, ProcessKey};
 
 use super::Carried;
+use crate::core::Core;
 use crate::features::events as lists;
 use crate::machinery::commands_and_events::event::SourceEvent;
+use crate::machinery::commands_and_events::event_judging::TakenFrom;
 use crate::machinery::commands_and_events::event_names::{Named, nvda_events};
 use crate::machinery::commands_and_events::events::Entry;
 
@@ -33,12 +35,34 @@ pub struct Notification {
     kind: NotificationKind,
     processing: NotificationProcessing,
     activity: String,
+    spoken_in: SpokenIn,
+}
+
+/// Where the focus has to be for a notification to be spoken.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SpokenIn {
+    /// Anywhere, as a rule takes it from any source.
+    AnyProgram,
+    /// In the program that serves its element.
+    Program(ProcessKey),
+}
+
+impl SpokenIn {
+    /// Whether the committed focus is there.
+    pub(crate) fn has_focus(core: &Core, this: &Self) -> bool {
+        match this {
+            Self::AnyProgram => true,
+            Self::Program(key) => {
+                (core.focus().focused()).is_some_and(|focus| focus.window().process.is(*key))
+            }
+        }
+    }
 }
 
 impl Notification {
     /// What its tell brought.
     pub(super) fn brought(event: &SourceEvent) -> Option<Self> {
-        let SourceEvent::UiaDesktop(event) = event else {
+        let SourceEvent::UiaDesktop(event, from) = event else {
             return None;
         };
         let DesktopEvent::Notification {
@@ -55,6 +79,10 @@ impl Notification {
             kind: *kind,
             processing: *processing,
             activity: activity.clone(),
+            spoken_in: match from {
+                TakenFrom::AnySource => SpokenIn::AnyProgram,
+                TakenFrom::ItsKinds => SpokenIn::Program(event.told_in().1),
+            },
         })
     }
 
@@ -80,5 +108,10 @@ impl Notification {
     #[must_use]
     pub fn activity(&self) -> &str {
         &self.activity
+    }
+
+    /// Where the focus has to be for it to be spoken.
+    pub(crate) const fn spoken_in(&self) -> SpokenIn {
+        self.spoken_in
     }
 }

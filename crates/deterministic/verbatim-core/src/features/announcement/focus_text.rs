@@ -25,6 +25,15 @@ pub(crate) fn is_blank(text: &str) -> bool {
     text.chars().all(|each| BLANK_CHUNK_CHARS.contains(&each))
 }
 
+/// `text`, or "blank" when `isBlank` holds.
+pub(crate) fn text_or_blank(text: &str) -> Span {
+    if is_blank(text) {
+        Span::message(Message::Blank)
+    } else {
+        Span::text(text)
+    }
+}
+
 /// The speech of `text`: `getPreselectedTextSpeech` (1254 to 1273) for a
 /// selection, and for a line its text, or "blank" when `isBlank` holds, as
 /// `getTextInfoSpeech` says a line for the reason of the caret (1936 to
@@ -36,8 +45,7 @@ pub(super) fn speech(text: &FocusText) -> Span {
         FocusText::Selected { text, characters } => {
             Span::phrase(Phrase::Preselected(selection_message(text, *characters)))
         }
-        FocusText::Line(line) if is_blank(line) => Span::message(Message::Blank),
-        FocusText::Line(line) => Span::text(line.clone()),
+        FocusText::Line(line) => text_or_blank(line),
     }
 }
 

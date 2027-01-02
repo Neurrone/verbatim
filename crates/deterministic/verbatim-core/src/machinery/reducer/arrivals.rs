@@ -426,8 +426,8 @@ impl Shared {
     ) {
         let mut did = Vec::new();
         let judged = event.and_then(|event| {
-            event_judging::uia_event(&event, &rules, background, &mut did)?;
-            Ok(event)
+            let from = event_judging::uia_event(&event, &rules, background, &mut did)?;
+            Ok(SourceEvent::UiaDesktop(event, from))
         });
         for did in did {
             self.log_of(cause.trace(), did);
@@ -436,7 +436,7 @@ impl Shared {
             Ok(event) => event,
             Err(why) => return self.log_of(cause.trace(), why),
         };
-        let event = Event::new(SourceEvent::UiaDesktop(event), rules);
+        let event = Event::new(event, rules);
         self.arrive(Arrival {
             kind,
             job: lists::Job::new(event).into(),

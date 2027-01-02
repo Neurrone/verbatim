@@ -439,6 +439,15 @@ pub(in crate::machinery) struct RuleOn<'a> {
 #[derive(Debug)]
 pub(in crate::machinery) struct Passed<'a>(Option<Tested<'a>>);
 
+/// Where an event that the gate took may come from.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) enum TakenFrom {
+    /// Anywhere: a rule takes it from any source.
+    AnySource,
+    /// Where NVDA takes its kind from, which a handler may judge still.
+    ItsKinds,
+}
+
 /// An event that the rules were tried on.
 #[derive(Debug)]
 struct Tested<'a> {
@@ -528,6 +537,12 @@ impl Passed<'_> {
         Some(tested.did(tested.allows_repeat?, Ruled::Repeats))
     }
 
+    /// Where it may come from.
+    fn taken_from(&self) -> TakenFrom {
+        let rule = (self.0.as_ref()).and_then(|tested| tested.allows_any_source);
+        rule.map_or(TakenFrom::ItsKinds, |_| TakenFrom::AnySource)
+    }
+
     /// What it says came to the front, `None` for an event that is no foreground.
     pub(in crate::machinery) fn in_front(&self) -> Option<CameToFront> {
         match self.0.as_ref()?.event.of {
@@ -555,8 +570,9 @@ pub(in crate::machinery) fn uia_event(
     by: &Generation,
     background: Background,
     did: &mut Vec<Decision>,
-) -> Result<(), Decision> {
+) -> Result<TakenFrom, Decision> {
     let passed = rules(event.for_rules(by), did)?;
     let named = Named::tested(event.kind());
-    passed.accept(named, event.window().facts(), background, did)
+    passed.accept(named, event.window().facts(), background, did)?;
+    Ok(passed.taken_from())
 }

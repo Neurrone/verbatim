@@ -3,6 +3,7 @@
 
 mod changes;
 mod lists;
+mod notifications;
 mod raised;
 mod values;
 

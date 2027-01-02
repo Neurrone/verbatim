@@ -14,6 +14,7 @@
 #[cfg(test)]
 use super::probe;
 use crate::control_behaviours::iaccessible::sys_tree_view32;
+use crate::control_behaviours::uia;
 use crate::features::announcement::default;
 use crate::features::editable_text::{self, selection};
 use crate::features::progress_bar;
@@ -146,6 +147,7 @@ pub const WINDOW_OPENED: &[Entry<WindowOpened>] = &[
 
 /// A UI Automation notification.
 pub const NOTIFICATION: &[Entry<Notification>] = &[
+    entry!(uia::notification), // UIA/__init__.py 2528 to 2557
     #[cfg(test)]
     entry!(probe::scripted),
 ];

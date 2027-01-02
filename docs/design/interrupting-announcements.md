@@ -45,13 +45,13 @@ There is still one queue. Each utterance the reducer holds gains its priority, `
 
 ## From the event to the words
 
-**The events reach Core today.** The listener registers for notifications on the whole desktop, and Core parses one into `Notification`, with its text, kind, processing and activity (`machinery/commands_and_events/event_data/carrying.rs`). The list of what runs for it, `NOTIFICATION` in `features/events.rs`, is empty, so nothing is said. An MSAA alert arrives as `Alert`, and `ALERT` is as empty.
+**The events reach Core today.** The listener registers for notifications on the whole desktop, and Core parses one into `Notification`, with its text, kind, processing and activity (`machinery/commands_and_events/event_data/carrying.rs`). Its handler, `notification` in `control_behaviours/uia.rs`, says its text. An MSAA alert arrives as `Alert`, and `ALERT`, the list of what runs for it in `features/events.rs`, is empty, so nothing is said.
 
-**A notification.** A default handler ports `event_UIA_notification`:
+**A notification.** The handler ports `event_UIA_notification`, built but for say-all's case in step 3:
 
-1. It says nothing unless the notification's program is the committed focus's.
+1. It says nothing unless the notification's program is the committed focus's, or a rule's `allow-any-source` takes it.
 2. It says nothing for an empty text.
-3. For the two "most recent" kinds it asks say-all's record whether it reads (`SayAll::reads`, true also while it finishes). If it does, the text is said at `Now`. If not, `stop_all_speech` runs and the text is said as ordinary speech.
+3. For the two "most recent" kinds it asks say-all's record whether it reads (`SayAll::reads`, true also while it finishes). If it does, the text is said at `Now`; until this is built, it is as if not. If not, `stop_all_speech` runs and the text is said as ordinary speech.
 4. For every other kind the text is ordinary speech.
 
 Core decides, in its one job, from facts it owns. It sends no wish such as "interrupt if say-all reads", and learns nothing of what was interrupted. It sees only that the next mark comes later.
@@ -190,8 +190,6 @@ Each is shown failing once on a case broken on purpose.
 - A "most recent" notification during say-all was said at `Next`, after the line (`legacy:crates/verbatim-core/src/announcements/notification.rs`), a difference recorded because there was no priority that resumes. This replaces it with NVDA's behaviour.
 - With no say-all it cut speech, which stays.
 - One for File Explorer's snap results was queued and said from any program. NVDA does that in its module for File Explorer, and it stays an item of the Windows built-ins (`docs/roadmap/windows-builtins.md`).
-
-One point is left for the handler's build. `docs/parity/alerts.md` says a notification let in by an extension's `allow-any-source` rule, as Voice access's is, will be said as any other. The handler's test of the focus's program would silence it, so the build must either let a rule's acceptance pass that test or correct the entry.
 
 ## Size
 

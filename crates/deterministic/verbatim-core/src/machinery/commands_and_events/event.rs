@@ -14,6 +14,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::event_data::{FeatureEvent, On, chosen_told};
+use super::event_judging::TakenFrom;
 use super::event_judging::{NearWindow, RuleEvent};
 use super::event_names::Named;
 use super::msaa_events::queued::{MsaaCaret, MsaaEvent};
@@ -42,8 +43,8 @@ pub(in crate::machinery) enum SourceEvent {
     Msaa(MsaaEvent),
     /// One of the system caret, sent to a focus.
     MsaaCaret(MsaaCaret),
-    /// A UI Automation event of the desktop's.
-    UiaDesktop(UiaDesktopEvent),
+    /// A UI Automation event of the desktop's, as the gate took it.
+    UiaDesktop(UiaDesktopEvent, TakenFrom),
     /// A UI Automation event of a followed control.
     UiaFollowed(UiaFollowedEvent),
     /// A change signal of a followed terminal.
@@ -204,7 +205,7 @@ impl Event {
             SourceEvent::Msaa(event) => event.for_rules(program, &self.rules),
             SourceEvent::UiaFollowed(event) => event.for_rules(program, &self.rules),
             SourceEvent::MsaaCaret(_)
-            | SourceEvent::UiaDesktop(_)
+            | SourceEvent::UiaDesktop(..)
             | SourceEvent::Terminal(_)
             | SourceEvent::Hung(_) => None,
         }
@@ -216,7 +217,7 @@ impl Event {
             SourceEvent::UiaFollowed(event) => event.named(),
             SourceEvent::Msaa(_)
             | SourceEvent::MsaaCaret(_)
-            | SourceEvent::UiaDesktop(_)
+            | SourceEvent::UiaDesktop(..)
             | SourceEvent::Terminal(_)
             | SourceEvent::Hung(_) => Named::of(self.kind()),
         }
@@ -233,7 +234,7 @@ impl Event {
     pub(super) fn brought_alone(&self) -> Option<(Option<Role>, Judged)> {
         const NOTHING: Option<(Option<Role>, Judged)> = Some((None, Judged::UNREAD));
         let ((window, _), facts, program) = match &self.source {
-            SourceEvent::UiaDesktop(event) => (event.told_in(), event.facts(), event.program()),
+            SourceEvent::UiaDesktop(event, _) => (event.told_in(), event.facts(), event.program()),
             // A follow names only a process.
             SourceEvent::UiaFollowed(event) => match event.facts() {
                 Some(facts) => (event.told_in(), facts, None),
@@ -257,7 +258,7 @@ impl Event {
             SourceEvent::UiaFollowed(event) => event.changed(),
             SourceEvent::Msaa(_)
             | SourceEvent::MsaaCaret(_)
-            | SourceEvent::UiaDesktop(_)
+            | SourceEvent::UiaDesktop(..)
             | SourceEvent::Terminal(_)
             | SourceEvent::Hung(_) => None,
         }
@@ -269,7 +270,7 @@ impl Event {
             SourceEvent::Msaa(event) => event.event().kind(),
             // A show of the caret is its move too, as NVDA queues either as `caret`.
             SourceEvent::MsaaCaret(_) => EventKind::SystemCaret,
-            SourceEvent::UiaDesktop(event) => event.kind(),
+            SourceEvent::UiaDesktop(event, _) => event.kind(),
             SourceEvent::UiaFollowed(event) => event.kind(),
             SourceEvent::Terminal(_) => EventKind::TerminalChanged,
             SourceEvent::Hung(_) => EventKind::HungWindow,
@@ -281,7 +282,7 @@ impl Event {
         match &self.source {
             SourceEvent::Msaa(event) => event.told_in(),
             SourceEvent::MsaaCaret(event) => event.told_in(),
-            SourceEvent::UiaDesktop(event) => event.told_in(),
+            SourceEvent::UiaDesktop(event, _) => event.told_in(),
             SourceEvent::UiaFollowed(event) => event.told_in(),
             SourceEvent::Terminal(event) => event.told_in(),
             SourceEvent::Hung(window) => window.told_in(),
@@ -294,7 +295,7 @@ impl Event {
         match &self.source {
             SourceEvent::Msaa(event) => element(event.identity()),
             SourceEvent::MsaaCaret(event) => EventOf::Focus(event.to().clone()),
-            SourceEvent::UiaDesktop(event) => element(event.identity().clone()),
+            SourceEvent::UiaDesktop(event, _) => element(event.identity().clone()),
             SourceEvent::UiaFollowed(event) => EventOf::Control(event.of().which(focus)),
             SourceEvent::Terminal(event) => EventOf::Control(event.of().which(focus)),
             SourceEvent::Hung(_) => EventOf::Window,
@@ -308,7 +309,7 @@ impl Event {
         match &self.source {
             SourceEvent::Msaa(event) => Some(event.on(cx)),
             SourceEvent::MsaaCaret(event) => event.on(cx),
-            SourceEvent::UiaDesktop(event) => Some(event.on()),
+            SourceEvent::UiaDesktop(event, _) => Some(event.on()),
             SourceEvent::UiaFollowed(event) => Some(event.of().on()),
             SourceEvent::Terminal(event) => Some(event.of().on()),
             SourceEvent::Hung(_) => None,
