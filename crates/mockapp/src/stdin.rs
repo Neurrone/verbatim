@@ -81,7 +81,8 @@ pub(crate) enum Command {
     /// from now on every provider's `GetPropertyValue` for that UIA
     /// property, by its numeric id, fails (`E_FAIL`), answers an empty
     /// value (`VT_EMPTY`), as a provider that does not support it does, or
-    /// answers as usual again; one property at a time, the last named.
+    /// answers as usual again; one property at a time, the last named. A
+    /// pattern's property is refused.
     /// UIA-only.
     AnswerProperty(i32, PropertyAnswer),
     /// `answer-acc-role fail`, `... empty` or `... usual`: from now on

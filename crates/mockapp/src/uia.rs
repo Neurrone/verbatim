@@ -24,16 +24,18 @@ use windows::Win32::UI::Accessibility::{
     IRawElementProviderFragment, IRawElementProviderSimple, NotificationKind_ItemAdded,
     NotificationProcessing_All, UIA_ActiveTextPositionChangedEventId,
     UIA_AutomationFocusChangedEventId, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
-    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EVENT_ID, UIA_EditControlTypeId,
+    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_DragIsGrabbedPropertyId,
+    UIA_DropTargetDropTargetEffectsPropertyId, UIA_EVENT_ID, UIA_EditControlTypeId,
     UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
-    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
-    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_NotificationEventId,
-    UIA_PROPERTY_ID, UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId,
-    UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
+    UIA_LegacyIAccessibleDefaultActionPropertyId, UIA_ListControlTypeId, UIA_ListItemControlTypeId,
+    UIA_MenuBarControlTypeId, UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId,
+    UIA_NotificationEventId, UIA_PROPERTY_ID, UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId,
+    UIA_RadioButtonControlTypeId, UIA_Selection2FirstSelectedItemPropertyId,
+    UIA_Selection2ItemCountPropertyId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
     UIA_StatusBarControlTypeId, UIA_TabControlTypeId, UIA_TabItemControlTypeId,
     UIA_Text_TextSelectionChangedEventId, UIA_TextControlTypeId, UIA_ToolBarControlTypeId,
-    UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
-    UiaRaiseActiveTextPositionChangedEvent, UiaRaiseAutomationEvent,
+    UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_ValueValuePropertyId,
+    UIA_WindowControlTypeId, UiaRaiseActiveTextPositionChangedEvent, UiaRaiseAutomationEvent,
     UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
 };
 use windows_core::Interface;
@@ -59,12 +61,37 @@ static PROPERTY_ANSWER: std::sync::Mutex<Option<(i32, crate::stdin::PropertyAnsw
     std::sync::Mutex::new(None);
 
 /// Has every provider answer `GetPropertyValue` for `property` as `answer`
-/// says from now on (`answer-property`).
-pub(crate) fn answer_property(property: i32, answer: crate::stdin::PropertyAnswer) {
+/// says from now on (`answer-property`). A property of a pattern is refused, since
+/// Windows asks some of them of the pattern's object, which would answer as usual.
+pub(crate) fn answer_property(
+    property: i32,
+    answer: crate::stdin::PropertyAnswer,
+) -> Result<(), String> {
+    let of_a_pattern = [
+        (
+            UIA_ValueValuePropertyId,
+            UIA_LegacyIAccessibleDefaultActionPropertyId,
+        ),
+        (
+            UIA_DragIsGrabbedPropertyId,
+            UIA_DropTargetDropTargetEffectsPropertyId,
+        ),
+        (
+            UIA_Selection2FirstSelectedItemPropertyId,
+            UIA_Selection2ItemCountPropertyId,
+        ),
+    ];
+    if of_a_pattern
+        .iter()
+        .any(|(first, last)| (first.0..=last.0).contains(&property))
+    {
+        return Err(format!("the property {property} is a pattern's"));
+    }
     *PROPERTY_ANSWER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) =
         (answer != crate::stdin::PropertyAnswer::Usual).then_some((property, answer));
+    Ok(())
 }
 
 /// The answer `answer-property` set for `property`, if it set one: the
@@ -495,6 +522,7 @@ mod tests {
     use windows::core::HRESULT;
 
     use super::*;
+    use crate::stdin::PropertyAnswer;
 
     /// How a call ended; a null answer is `S_OK`.
     fn code<T>(answer: windows::core::Result<T>) -> HRESULT {
@@ -620,5 +648,12 @@ mod tests {
         for (what, ended) in calls() {
             assert_eq!(ended.0, UIA_E_ELEMENTNOTAVAILABLE.cast_signed(), "{what}");
         }
+    }
+
+    /// The toggle state is a pattern's; the name is the element's.
+    #[test]
+    fn a_patterns_property_is_not_answered_for() {
+        assert!(answer_property(30086, PropertyAnswer::Fail).is_err());
+        assert_eq!(answer_property(30005, PropertyAnswer::Usual), Ok(()));
     }
 }

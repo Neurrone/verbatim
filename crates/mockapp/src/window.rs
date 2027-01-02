@@ -397,10 +397,7 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
             hits::set_delay(ms);
             Ok(())
         }
-        Command::AnswerProperty(property, answer) => {
-            uia::answer_property(property, answer);
-            Ok(())
-        }
+        Command::AnswerProperty(property, answer) => uia::answer_property(property, answer),
         Command::AnswerAccRole(answer) => {
             msaa::answer_acc_role(answer);
             Ok(())
