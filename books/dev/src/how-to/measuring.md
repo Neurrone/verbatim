@@ -50,7 +50,9 @@ starts a CPU trace `--after` seconds in, stops it `--seconds` later, and
 reads it with `verbatim-trace-waits` (`crates/verbatim-trace-waits/src/main.rs`):
 
 - `waits.txt`: every thread of Verbatim's processes, with how many times
-  it was woken, its time on a processor, and its ready waits.
+  it was woken, its time on a processor, and its ready waits. A wait that
+  the trace's end or beginning cuts is told apart from them, as is a thread
+  with no switch in the trace.
 - `by-name.txt`: the same totalled by process and thread name, the most
   woken first, after the totals for each process and for all.
 - `wakers-<thread>.txt` for each `--wakers`: which threads woke the threads
@@ -177,6 +179,9 @@ installed.
 process's threads, an application's as well as Verbatim's, with the
 stacks each waited on and was readied from: what an application's UI
 thread, or a Verbatim thread waiting on it, was doing while it stalled.
+A thread that hangs to the end of the trace is listed as still blocked, or as
+ready and not run, with no stack, because Windows records the stack it waited on
+only as it runs again.
 A stall at an application's start falls outside the window `cargo xtask
 trace scenario` allows, so trace it by hand: `cargo xtask trace start`,
 run the scenario, `cargo xtask trace stop`.

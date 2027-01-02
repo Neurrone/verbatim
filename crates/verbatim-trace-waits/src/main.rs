@@ -22,7 +22,8 @@
 //! its process, id and name, how many times it was woken (readied from a
 //! wait), its time on a processor (from a context switch giving it one to
 //! the next taking it away, so a thread already running when the trace
-//! began is counted from its first switch), how many ready waits it had, their median,
+//! began is counted from its first switch, and one still running as it ended
+//! up to there), how many ready waits it had, their median,
 //! 99.9th percentile and maximum in milliseconds, and how many were over 1,
 //! 10 and 100 ms. With `--wakers <thread name>` (or
 //! `<process.exe>:<thread name>`, as for `--stacks` below) it reports
@@ -67,6 +68,11 @@
 //! thread readied, the thread that readied it, and the priority boost it
 //! was given. Together they say why a thread that was readied did not run
 //! at once: what held its processor, or which processor had to wake.
+//! That first report, `--blocked` and `--timeline` also say what the trace's ends
+//! cut: a wait still open as it ended, blocked or ready and not run, with how long
+//! it had lasted by then and, for `--blocked`, only when that is long enough; one
+//! that began before the trace, with no known start; and a thread with no switch
+//! at all. The other reports count only waits with both their ends (`cut.rs`).
 //! Above any report it says how many events and buffers the trace lost, when it
 //! lost any, since a wait whose end was lost reads as a long one. A thread the
 //! trace does not hold is an error, as is an option no report has.
@@ -102,6 +108,7 @@
 
 mod args;
 mod collect;
+mod cut;
 mod report;
 mod server;
 mod stacks;
@@ -152,6 +159,16 @@ struct Waits {
     /// Each blocked wait of half a millisecond or more: the thread, the
     /// thread that readied it, and how long it was blocked.
     wakes: Vec<(ThreadKey, ThreadKey, i64)>,
+    /// When the trace's first and last switch or readying was: what it can tell
+    /// of a thread lies between, since other events may come after the last.
+    span: Option<(i64, i64)>,
+    /// The threads with a switch or a readying so far.
+    seen: HashSet<ThreadKey>,
+    /// The threads that started in the trace, so that nothing of theirs began
+    /// before it.
+    started: HashSet<ThreadKey>,
+    /// The threads already ready as the trace began, and when each first ran.
+    ready_before: HashMap<ThreadKey, i64>,
     /// The thread running on each processor, by its index, from the
     /// context switches: the thread that readies another, since a ready
     /// event does not name it.
@@ -312,8 +329,8 @@ fn print(asked: Asked) -> Result<(), String> {
         Report::Wakers(thread) => report_wakers(&waits, &thread),
         Report::Stacks(_) => report_stacks(&waits, symbols()),
         Report::Samples(thread) => report_samples(&waits, &thread, symbols()),
-        Report::Blocked { .. } => report_blocked(&waits, symbols()),
-        Report::Timeline { .. } => report_timeline(&waits, symbols()),
+        Report::Blocked { thread, .. } => report_blocked(&waits, &thread, symbols()),
+        Report::Timeline { thread, .. } => report_timeline(&waits, &thread, symbols()),
         Report::Schedule { .. } => report_schedule(&waits),
     }
     Ok(())

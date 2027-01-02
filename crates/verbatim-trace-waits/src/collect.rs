@@ -33,7 +33,7 @@ const IMAGE: GUID = GUID::from_u128(0x2cb15d1d_5fc1_11d2_abe1_00a0c911f518);
 /// Opcodes of the thread events used.
 pub(super) const THREAD_START: u8 = 1;
 pub(super) const THREAD_END: u8 = 2;
-const THREAD_DC_START: u8 = 3;
+pub(super) const THREAD_DC_START: u8 = 3;
 pub(super) const CSWITCH: u8 = 36;
 pub(super) const READY_THREAD: u8 = 50;
 const THREAD_SET_NAME: u8 = 72;
@@ -43,8 +43,11 @@ const THREAD_SET_NAME: u8 = 72;
 const IMAGE_LOAD: u8 = 10;
 const IMAGE_DC_START: u8 = 3;
 
-/// A context switch's `OldThreadState` for a thread still ready.
+/// A context switch's `OldThreadState` for a thread still ready, for one that
+/// ended, and for one ready that no processor was chosen for yet.
 const STATE_READY: i8 = 1;
+pub(super) const STATE_TERMINATED: i8 = 4;
+const STATE_DEFERRED_READY: i8 = 7;
 
 /// One scheduling event `--schedule` reports, at its time (the trace's
 /// 100-nanosecond units since 1601, UTC) on its processor.
@@ -93,9 +96,9 @@ impl Scheduled {
 /// names.
 pub(super) struct LongWait {
     pub(super) thread: ThreadKey,
-    /// When it was switched out and when it was readied, in the trace's
-    /// 100-nanosecond units since 1601 (UTC).
-    pub(super) from: i64,
+    /// When it was switched out, none when that was before the trace began, and
+    /// when it was readied, in the trace's 100-nanosecond units since 1601 (UTC).
+    pub(super) from: Option<i64>,
     pub(super) to: i64,
     pub(super) waker: ThreadKey,
     /// The stack it waited on, and the stack that readied it, each as a
@@ -154,6 +157,10 @@ impl Waits {
         {
             self.schedule(opcode, data, time, processor);
         }
+        if matches!(opcode, CSWITCH | READY_THREAD) {
+            let (began, ended) = self.span.unwrap_or((time, time));
+            self.span = Some((began.min(time), ended.max(time)));
+        }
         match opcode {
             CSWITCH => {
                 if let Some(new) = u32_at(data, 0) {
@@ -176,16 +183,24 @@ impl Waits {
                     }
                     self.ready_since.entry(id).or_insert(time);
                     *self.woken.entry(thread).or_default() += 1;
+                    let first = self.seen.insert(thread);
+                    let waker = self.key(self.running.get(&processor).copied().unwrap_or(0));
                     if let Some(since) = self.blocked_since.remove(&id) {
-                        let waker = self.key(self.running.get(&processor).copied().unwrap_or(0));
                         if time - since >= SHORTEST_BLOCKED {
                             self.wakes.push((thread, waker, time - since));
                         }
-                        self.long_block(thread, since, time, waker, processor);
+                        self.long_block(thread, Some(since), time, waker, processor);
+                    } else if first {
+                        self.long_block(thread, None, time, waker, processor);
                     }
                 }
             }
-            THREAD_START | THREAD_DC_START => self.thread(data),
+            THREAD_START | THREAD_DC_START => {
+                self.thread(data);
+                if let (THREAD_START, Some(id)) = (opcode, u32_at(data, 4)) {
+                    self.started.insert(self.key(id));
+                }
+            }
             // The id is retired at its next start rather than here, since
             // the ended thread's last switch out comes after this event.
             THREAD_END => {
@@ -252,31 +267,33 @@ impl Waits {
         (id, self.generation.get(&id).copied().unwrap_or(0))
     }
 
-    /// Whether the span from `from` to `to` overlaps the `--timeline`
-    /// window, if there is one.
-    pub(super) fn in_window(&self, from: i64, to: i64) -> bool {
-        self.window
-            .is_none_or(|(start, end)| of_day(from) <= end && of_day(to) >= start)
+    /// Whether the span from `from`, none when that was before the trace, to
+    /// `to` overlaps the `--timeline` window, if there is one.
+    pub(super) fn in_window(&self, from: Option<i64>, to: i64) -> bool {
+        self.window.is_none_or(|(start, end)| {
+            from.is_none_or(|from| of_day(from) <= end) && of_day(to) >= start
+        })
     }
 
     /// A blocked wait of a thread `--blocked` names, from `since` until
     /// `time`, when `waker` readied it on `processor`: kept when it is long
-    /// enough, with its readying stack to come on that processor and its
-    /// waiting stack at its next switch in.
+    /// enough, or may be since its start is not known, with its readying stack
+    /// to come on that processor and its waiting stack at its next switch in.
+    /// One of a thread that the trace has not described yet is kept until
+    /// [`Waits::finish`] can tell.
     fn long_block(
         &mut self,
         thread: ThreadKey,
-        since: i64,
+        since: Option<i64>,
         time: i64,
         waker: ThreadKey,
         processor: u16,
     ) {
-        if time - since < self.long_blocked
+        if since.is_some_and(|since| time - since < self.long_blocked)
             || !self.in_window(since, time)
-            || !self
-                .blocked_target
-                .as_ref()
-                .is_some_and(|target| self.targets(thread, target))
+            || !self.blocked_target.as_ref().is_some_and(|target| {
+                self.targets(thread, target) || !self.process_of.contains_key(&thread)
+            })
         {
             return;
         }
@@ -336,12 +353,18 @@ impl Waits {
         let (Some(new), Some(old)) = (u32_at(data, 0), u32_at(data, 4)) else {
             return;
         };
+        let first = self.seen.insert(self.key(new));
+        self.seen.insert(self.key(old));
         if let Some(since) = self.ready_since.remove(&new) {
             self.by_thread
                 .entry(self.key(new))
                 .or_default()
                 .push(time - since);
+        } else if first && new != 0 {
+            self.ready_before.insert(self.key(new), time);
         }
+        // One readied just before its switch out was logged has both.
+        self.blocked_since.remove(&new);
         if new != 0 {
             self.on_cpu_since.insert(new, time);
         }
@@ -349,15 +372,17 @@ impl Waits {
             *self.cpu.entry(self.key(old)).or_default() += time - since;
         }
         // Taken off the processor while still ready: pre-empted, so it
-        // waits from now; otherwise it blocks until something readies it.
+        // waits from now; otherwise it blocks until something readies it,
+        // unless it ended.
         if old != 0 {
-            if data
-                .get(14)
-                .is_some_and(|&state| state.cast_signed() == STATE_READY)
-            {
-                self.ready_since.entry(old).or_insert(time);
-            } else {
-                self.blocked_since.insert(old, time);
+            match data.get(14).map(|&state| state.cast_signed()) {
+                Some(STATE_READY | STATE_DEFERRED_READY) => {
+                    self.ready_since.entry(old).or_insert(time);
+                }
+                Some(STATE_TERMINATED) => {}
+                _ => {
+                    self.blocked_since.insert(old, time);
+                }
             }
         }
     }
@@ -526,5 +551,6 @@ pub(super) fn read(path: &str, report: &Report) -> Result<(Waits, Lost), String>
     if processed.is_err() {
         return Err(format!("could not read {path}: error {}", processed.0));
     }
+    waits.finish();
     Ok((waits, lost))
 }

@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::collect::{LongWait, Scheduled};
+use crate::cut::Cut;
 use crate::{ThreadKey, Waits, clock, symbols};
 
 /// A `KWAIT_REASON`'s name, as the kernel's headers give it.
@@ -87,26 +88,42 @@ pub(super) fn adjust_reason(reason: i8) -> String {
     }
 }
 
+/// A length in milliseconds to the microsecond, from 100-nanosecond units.
+pub(super) fn ms(units: i64) -> String {
+    format!("{}.{:03}", units / 10_000, units % 10_000 / 10)
+}
+
 pub(super) fn report(waits: &Waits, processes: &[String]) {
-    let mut rows: Vec<(String, ThreadKey, String, Vec<i64>)> = waits
-        .by_thread
+    println!("{}", waits.spanned());
+    let mut rows: Vec<(String, &str, ThreadKey)> = waits
+        .process_of
         .iter()
-        .filter_map(|(&thread, list)| {
-            let process = *waits.process_of.get(&thread)?;
-            let image = waits.images.get(&process)?;
-            processes.contains(image).then(|| {
-                let mut sorted = list.clone();
-                sorted.sort_unstable();
-                let name = waits.names.get(&thread).cloned().unwrap_or_default();
-                (format!("{image} {process}"), thread, name, sorted)
-            })
+        .filter_map(|(&thread, process)| {
+            let image = waits.images.get(process)?;
+            let name = waits.names.get(&thread).map_or("", String::as_str);
+            processes
+                .contains(image)
+                .then(|| (format!("{image} {process}"), name, thread))
         })
         .collect();
-    rows.sort_by(|a, b| (&a.0, &a.2, a.1).cmp(&(&b.0, &b.2, b.1)));
-    // Milliseconds to the microsecond, from 100-nanosecond units.
-    let ms = |units: i64| format!("{}.{:03}", units / 10_000, units % 10_000 / 10);
-    for (process, key, name, sorted) in rows {
-        let thread = key.0;
+    rows.sort_unstable();
+    for (_, _, thread) in rows {
+        println!("{}", ready_waits(waits, thread));
+    }
+}
+
+/// `thread`'s line of [`report`].
+pub(super) fn ready_waits(waits: &Waits, thread: ThreadKey) -> String {
+    let mut sorted = waits.by_thread.get(&thread).cloned().unwrap_or_default();
+    sorted.sort_unstable();
+    let mut parts = vec![format!(
+        "{}: woken {}, on a processor {} ms; {} waits",
+        waits.label(thread),
+        waits.woken.get(&thread).copied().unwrap_or(0),
+        ms(waits.cpu.get(&thread).copied().unwrap_or(0)),
+        sorted.len(),
+    )];
+    if let Some(&longest) = sorted.last() {
         let at = |permille: usize| sorted[(sorted.len() - 1) * permille / 1_000];
         let over = |limit_ms: i64| {
             sorted
@@ -114,35 +131,31 @@ pub(super) fn report(waits: &Waits, processes: &[String]) {
                 .filter(|&&wait| wait > limit_ms * 10_000)
                 .count()
         };
-        println!(
-            "{process} thread {thread} {name:?}: woken {}, on a processor {} ms; {} waits; median {} ms, 99.9th {} ms, maximum {} ms; over 1 ms {}, over 10 ms {}, over 100 ms {}",
-            waits.woken.get(&key).copied().unwrap_or(0),
-            ms(waits.cpu.get(&key).copied().unwrap_or(0)),
-            sorted.len(),
+        parts.push(format!(
+            "median {} ms, 99.9th {} ms, maximum {} ms; over 1 ms {}, over 10 ms {}, over 100 ms {}",
             ms(at(500)),
             ms(at(999)),
-            ms(*sorted.last().unwrap_or(&0)),
+            ms(longest),
             over(1),
             over(10),
             over(100),
-        );
+        ));
     }
+    parts.extend(waits.cut(thread).into_iter().map(Cut::said));
+    parts.join("; ")
 }
 
 /// The blocked waits of the threads `target` names (as [`Waits::targets`]
 /// reads it), grouped by the thread that woke them, each labelled by its
 /// process image, process, thread id and name.
 pub(super) fn woken_by(waits: &Waits, target: &str) -> HashMap<String, Vec<i64>> {
-    let label = |thread: ThreadKey| {
-        let process = waits.process_of.get(&thread).copied().unwrap_or(0);
-        let image = waits.images.get(&process).map_or("?", String::as_str);
-        let name = waits.names.get(&thread).map_or("", String::as_str);
-        format!("{image} {process} thread {} {name:?}", thread.0)
-    };
     let mut by_waker: HashMap<String, Vec<i64>> = HashMap::new();
     for &(thread, waker, blocked) in &waits.wakes {
         if waits.targets(thread, target) {
-            by_waker.entry(label(waker)).or_default().push(blocked);
+            by_waker
+                .entry(waits.label(waker))
+                .or_default()
+                .push(blocked);
         }
     }
     by_waker
@@ -289,27 +302,32 @@ pub(super) fn report_by_name(waits: &Waits, processes: &[String]) {
     }
 }
 
+/// A blocked wait's line of [`report_blocked`] and [`report_timeline`].
+pub(super) fn blocked(waits: &Waits, wait: &LongWait) -> String {
+    let lasted = wait.from.map_or_else(
+        || "since before the trace began, with no known start,".to_owned(),
+        |from| format!("{} ms, from {}", ms(wait.to - from), clock(from)),
+    );
+    format!(
+        "{} blocked {lasted} to {}, woken by {}",
+        waits.label(wait.thread),
+        clock(wait.to),
+        waits.label(wait.waker),
+    )
+}
+
 /// The long blocked waits collected, in the order they began, each with
 /// its times (UTC), its waker, and the stacks it waited on and was
-/// readied from.
-pub(super) fn report_blocked(waits: &Waits, mut symbols: symbols::Symbols) {
-    let label = |thread: ThreadKey| {
-        let process = waits.process_of.get(&thread).copied().unwrap_or(0);
-        let image = waits.images.get(&process).map_or("?", String::as_str);
-        let name = waits.names.get(&thread).map_or("", String::as_str);
-        format!("{image} {process} thread {} {name:?}", thread.0)
-    };
+/// readied from, after what the trace's ends cut of the threads `target` names.
+pub(super) fn report_blocked(waits: &Waits, target: &str, mut symbols: symbols::Symbols) {
+    println!("{}", waits.spanned());
+    for (_, line) in waits.cuts(target) {
+        println!("{line}");
+    }
     let mut order: Vec<&LongWait> = waits.long_blocks.iter().collect();
     order.sort_by_key(|wait| wait.from);
     for wait in order {
-        println!(
-            "{} blocked {} ms, from {} to {}, woken by {}",
-            label(wait.thread),
-            (wait.to - wait.from) / 10_000,
-            clock(wait.from),
-            clock(wait.to),
-            label(wait.waker),
-        );
+        println!("{}", blocked(waits, wait));
         for (title, stack) in [
             ("where it waited", &wait.wait_stack),
             ("where it was readied", &wait.ready_stack),
@@ -331,14 +349,8 @@ pub(super) fn report_blocked(waits: &Waits, mut symbols: symbols::Symbols) {
 /// What the threads `--timeline` names did in its window, in time order:
 /// each blocked wait overlapping it, with its waker and the stacks it
 /// waited on and was readied from, and each CPU sample in it with its
-/// stack, kernel frames left out.
-pub(super) fn report_timeline(waits: &Waits, mut symbols: symbols::Symbols) {
-    let label = |thread: ThreadKey| {
-        let process = waits.process_of.get(&thread).copied().unwrap_or(0);
-        let image = waits.images.get(&process).map_or("?", String::as_str);
-        let name = waits.names.get(&thread).map_or("", String::as_str);
-        format!("{image} {process} thread {} {name:?}", thread.0)
-    };
+/// stack, kernel frames left out, and what the trace's ends cut.
+pub(super) fn report_timeline(waits: &Waits, target: &str, mut symbols: symbols::Symbols) {
     let mut named = |process: u32, addresses: &[u64]| -> Vec<String> {
         addresses
             .iter()
@@ -347,18 +359,15 @@ pub(super) fn report_timeline(waits: &Waits, mut symbols: symbols::Symbols) {
             .map(|frame| format!("    {frame}"))
             .collect()
     };
-    let mut entries: Vec<(i64, Vec<String>)> = Vec::new();
+    println!("{}", waits.spanned());
+    // By when each began, what began before the trace first.
+    let mut entries: Vec<(Option<i64>, Vec<String>)> = waits
+        .cuts(target)
+        .into_iter()
+        .map(|(from, line)| (from, vec![line]))
+        .collect();
     for wait in &waits.long_blocks {
-        let blocked = wait.to - wait.from;
-        let mut text = vec![format!(
-            "{} blocked {}.{:03} ms, from {} to {}, woken by {}",
-            label(wait.thread),
-            blocked / 10_000,
-            blocked % 10_000 / 10,
-            clock(wait.from),
-            clock(wait.to),
-            label(wait.waker),
-        )];
+        let mut text = vec![blocked(waits, wait)];
         for (title, stack) in [
             ("where it waited", &wait.wait_stack),
             ("where it was readied", &wait.ready_stack),
@@ -376,9 +385,13 @@ pub(super) fn report_timeline(waits: &Waits, mut symbols: symbols::Symbols) {
     for ((process, addresses), &(taken, thread)) in
         waits.sample_stacks.iter().zip(&waits.sample_taken)
     {
-        let mut text = vec![format!("{} sampled at {}", label(thread), clock(taken))];
+        let mut text = vec![format!(
+            "{} sampled at {}",
+            waits.label(thread),
+            clock(taken)
+        )];
         text.extend(named(*process, addresses));
-        entries.push((taken, text));
+        entries.push((Some(taken), text));
     }
     entries.sort_by_key(|(time, _)| *time);
     for (_, text) in entries {
@@ -405,12 +418,10 @@ pub(super) fn report_schedule(waits: &Waits) {
 pub(super) fn scheduled(waits: &Waits, event: &Scheduled) -> String {
     let label = |thread: ThreadKey| {
         if thread.0 == 0 {
-            return "idle".to_owned();
+            "idle".to_owned()
+        } else {
+            waits.label(thread)
         }
-        let process = waits.process_of.get(&thread).copied().unwrap_or(0);
-        let image = waits.images.get(&process).map_or("?", String::as_str);
-        let name = waits.names.get(&thread).map_or("", String::as_str);
-        format!("{image} {process} thread {} {name:?}", thread.0)
     };
     match *event {
         Scheduled::Switch {

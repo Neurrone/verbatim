@@ -11,8 +11,11 @@ use windows::Win32::System::LibraryLoader::{
 use windows::core::{PCSTR, PCWSTR, s};
 
 use crate::args::SymbolSources;
-use crate::collect::{CSWITCH, LONG_BLOCKED_MS, Lost, READY_THREAD, THREAD_END, THREAD_START};
-use crate::report::{scheduled, woken_by};
+use crate::collect::{
+    CSWITCH, LONG_BLOCKED_MS, Lost, READY_THREAD, STATE_TERMINATED, THREAD_DC_START, THREAD_END,
+    THREAD_START,
+};
+use crate::report::{blocked, ready_waits, scheduled, woken_by};
 
 /// `line`'s arguments, read.
 fn asked(line: &str) -> Result<Asked, String> {
@@ -196,10 +199,10 @@ fn a_timeline_keeps_what_overlaps_its_window() {
     let day = 154_237 * 864_000_000_000_i64;
     let at = |clock: &str| day + parse_clock(clock).unwrap();
 
-    assert!(waits.in_window(at("21:37:09.400"), at("21:37:09.426")));
-    assert!(waits.in_window(at("21:37:09.438"), at("21:37:09.438")));
-    assert!(!waits.in_window(at("21:37:09.400"), at("21:37:09.424")));
-    assert!(!waits.in_window(at("21:37:09.440"), at("21:37:09.500")));
+    assert!(waits.in_window(Some(at("21:37:09.400")), at("21:37:09.426")));
+    assert!(waits.in_window(Some(at("21:37:09.438")), at("21:37:09.438")));
+    assert!(!waits.in_window(Some(at("21:37:09.400")), at("21:37:09.424")));
+    assert!(!waits.in_window(Some(at("21:37:09.440")), at("21:37:09.500")));
 }
 
 /// `--schedule` keeps every switch and readying in its window, of any
@@ -311,6 +314,185 @@ fn a_reused_thread_id_starts_a_new_thread() {
         waits.wakes,
         vec![((7, 1), (0, 0), 99_985), ((7, 1), (0, 0), 99_985)]
     );
+}
+
+/// A trace from 1,000 ms to 1,500 ms of the unnamed threads of `a.exe`, `events`
+/// being each a time in milliseconds, an opcode and a payload, in which the threads
+/// 1 to 9 ran before it began. It is read for the blocked waits of `a.exe:*`, as
+/// long as `--blocked` lists by default.
+fn cut_trace(events: &[(i64, u8, Vec<u8>)]) -> Waits {
+    let mut waits = Waits {
+        blocked_target: Some("a.exe:*".to_owned()),
+        long_blocked: LONG_BLOCKED_MS * 10_000,
+        ..Waits::default()
+    };
+    waits.images.insert(10, "a.exe".to_owned());
+    for thread in 1..10 {
+        waits.thread_event(THREAD_DC_START, &started(10, thread, ""), 10_000_000, 0);
+    }
+    // Another process's threads switch to the trace's ends.
+    waits.thread_event(CSWITCH, &switched(99, 98), 10_000_000, 1);
+    for (at, opcode, data) in events {
+        waits.thread_event(*opcode, data, at * 10_000, 0);
+    }
+    waits.thread_event(CSWITCH, &switched(98, 99), 15_000_000, 1);
+    waits.finish();
+    waits
+}
+
+/// A context switch's payload whose old thread leaves in `state`.
+fn left(new: u32, old: u32, state: i8) -> Vec<u8> {
+    let mut data = switched(new, old);
+    data[14] = state.cast_unsigned();
+    data
+}
+
+/// A readying's payload.
+fn readied(thread: u32) -> Vec<u8> {
+    thread.to_le_bytes().to_vec()
+}
+
+/// What `thread` did that `waits` says an end of the trace cut.
+fn cut(waits: &Waits, thread: u32) -> Vec<String> {
+    waits
+        .cut((thread, 0))
+        .into_iter()
+        .map(cut::Cut::said)
+        .collect()
+}
+
+/// A wait that the trace ends inside is told with how long it had lasted: blocked,
+/// or ready and not run, whether it was readied, pre-empted, or readied just before
+/// its switch out was logged. A thread that ran to the end, or ended, has none.
+#[test]
+fn a_wait_open_as_the_trace_ends_is_told_by_its_kind() {
+    let mut events = Vec::new();
+    for thread in 1..8 {
+        events.push((1_000, CSWITCH, switched(thread, 0)));
+    }
+    events.extend([
+        (1_100, CSWITCH, switched(0, 1)),
+        (1_100, CSWITCH, switched(0, 2)),
+        (1_200, READY_THREAD, readied(2)),
+        (1_300, CSWITCH, left(0, 3, 1)),
+        (1_300, CSWITCH, left(0, 4, 7)),
+        (1_290, READY_THREAD, readied(5)),
+        (1_300, CSWITCH, switched(0, 5)),
+        (1_300, CSWITCH, left(0, 6, STATE_TERMINATED)),
+    ]);
+    let waits = cut_trace(&events);
+    let blocked = "still blocked as the trace ended, for 400.000 ms by then, from 00:00:01.100000";
+    let ready = |ms: i64| {
+        format!(
+            "ready and not run as the trace ended, for {ms}.000 ms by then, from 00:00:01.{:03}000",
+            500 - ms
+        )
+    };
+    for (thread, last) in [
+        (1, Some(blocked.to_owned())),
+        (2, Some(ready(300))),
+        (3, Some(ready(200))),
+        (4, Some(ready(200))),
+        (5, Some(ready(210))),
+        (6, None),
+        (7, None),
+    ] {
+        let said = cut(&waits, thread);
+        let open = said.iter().find(|said| said.contains("ended"));
+        assert_eq!(open, last.as_ref(), "{thread}");
+    }
+    // The thread that ran to the end has its time on the processor.
+    assert_eq!(waits.cpu[&(7, 0)], 5_000_000);
+    // The report of ready waits says it of a thread, beside the waits that ended.
+    assert!(
+        ready_waits(&waits, (2, 0)).ends_with(&format!("to 00:00:01.000000; {}", ready(300))),
+        "{}",
+        ready_waits(&waits, (2, 0))
+    );
+}
+
+/// A switch in ends a blocked wait whose readying the trace has not, so a thread
+/// running as the trace ends is not said to be blocked.
+#[test]
+fn a_running_thread_is_not_blocked() {
+    let waits = cut_trace(&[
+        (1_000, CSWITCH, switched(0, 1)),
+        (1_100, CSWITCH, switched(1, 0)),
+    ]);
+    assert_eq!(cut(&waits, 1), [""; 0]);
+}
+
+/// A wait that began before the trace has no known start, and a thread that started
+/// in the trace has no such wait, in whichever order its start and its readying are.
+#[test]
+fn a_wait_begun_before_the_trace_has_no_known_start() {
+    let waits = cut_trace(&[
+        (1_010, READY_THREAD, readied(1)),
+        (1_020, CSWITCH, switched(2, 0)),
+        (1_030, THREAD_START, started(10, 20, "")),
+        (1_030, READY_THREAD, readied(20)),
+        (1_030, READY_THREAD, readied(21)),
+        (1_030, THREAD_START, started(10, 21, "")),
+        (1_030, THREAD_START, started(10, 22, "")),
+        (1_030, CSWITCH, switched(23, 0)),
+        (1_030, THREAD_START, started(10, 23, "")),
+        // Threads that ran before the trace, described only after they were
+        // readied, the second of another process.
+        (1_040, READY_THREAD, readied(24)),
+        (1_040, THREAD_DC_START, started(10, 24, "")),
+        (1_050, READY_THREAD, readied(25)),
+        (1_050, THREAD_DC_START, started(11, 25, "")),
+    ]);
+    let said: Vec<String> = waits
+        .long_blocks
+        .iter()
+        .map(|wait| blocked(&waits, wait))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            r#"a.exe 10 thread 1 "" blocked since before the trace began, with no known start, to 00:00:01.010000, woken by ? 0 thread 0 """#,
+            r#"a.exe 10 thread 24 "" blocked since before the trace began, with no known start, to 00:00:01.040000, woken by a.exe 10 thread 23 """#,
+        ]
+    );
+    assert_eq!(
+        cut(&waits, 2),
+        ["ready and not run since before the trace began, with no known start, to 00:00:01.020000"]
+    );
+    assert_eq!(
+        cut(&waits, 22),
+        ["no switch in the trace, in which it started"]
+    );
+    assert_eq!(cut(&waits, 23), [""; 0]);
+}
+
+/// A report about a thread names each that had no switch at all, and lists an open wait
+/// that is as long as it asks and overlaps its window.
+#[test]
+fn a_report_lists_the_cut_waits_it_asks_for() {
+    let mut waits = cut_trace(&[
+        (1_000, CSWITCH, switched(1, 0)),
+        (1_000, CSWITCH, switched(2, 0)),
+        (1_400, CSWITCH, switched(0, 1)),
+        (1_401, CSWITCH, switched(0, 2)),
+    ]);
+    let about = |waits: &Waits, thread: u32| -> Vec<Option<i64>> {
+        let cuts = waits.cuts(&format!("a.exe:#{thread}"));
+        cuts.into_iter().map(|(from, _)| from).collect()
+    };
+    assert_eq!(about(&waits, 1), [None, Some(14_000_000)]);
+    assert_eq!(about(&waits, 2), [None]);
+    assert_eq!(
+        waits.cuts("a.exe:#3"),
+        [(
+            None,
+            r#"a.exe 10 thread 3 "": no switch in the trace: what it was doing began before it, with no known start"#.to_owned()
+        )]
+    );
+    waits.long_blocked = 0;
+    waits.window = parse_clock("00:00:01.3").zip(parse_clock("00:00:01.4005"));
+    assert_eq!(about(&waits, 1), [Some(14_000_000)]);
+    assert_eq!(about(&waits, 2), [None; 0]);
 }
 
 /// The address of a function `program` exports, a little past its start as

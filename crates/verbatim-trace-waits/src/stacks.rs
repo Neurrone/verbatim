@@ -64,7 +64,7 @@ impl Waits {
             .sample_target
             .as_ref()
             .is_some_and(|target| self.targets(thread, target))
-            || !self.in_window(time, time)
+            || !self.in_window(Some(time), time)
         {
             return;
         }
