@@ -2,11 +2,11 @@
 //! [`Request::KeyToggled`](crate::protocol::Request::KeyToggled): state a
 //! test reads independently of the screen reader before it presses the
 //! key, so the announcement it expects is fixed beforehand. And sending key
-//! events so that none a key press needs undone is left.
+//! events so that no key a test pressed is left down.
 
 use std::io;
 
-use verbatim_win32::keyboard::{KeyInput, send};
+use verbatim_win32::keyboard::{KeyInput, is_down, send, send_all};
 use verbatim_windows_calls::api::Injected;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 
@@ -21,7 +21,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 /// # Errors
 ///
 /// Returns an error if `name` names no key.
-pub fn toggled(name: &str) -> io::Result<bool> {
+pub(crate) fn toggled(name: &str) -> io::Result<bool> {
     let key = verbatim_input::keys::vk_from_name(name).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -81,6 +81,37 @@ fn releases(inputs: &[KeyInput], taken: usize) -> Vec<KeyInput> {
     down
 }
 
+/// The keys held with others, by virtual-key code and whether each is an
+/// extended key: Shift, Control and Alt of each side, both Windows keys, and the
+/// screen readers' own, Insert of each place and Caps Lock.
+const MODIFIERS: [(u16, bool); 11] = [
+    (0xA0, false),
+    (0xA1, true),
+    (0xA2, false),
+    (0xA3, true),
+    (0xA4, false),
+    (0xA5, true),
+    (0x5B, true),
+    (0x5C, true),
+    (0x2D, true),
+    (0x2D, false),
+    (0x14, false),
+];
+
+/// The releases of the [`MODIFIERS`] that `is_down` says are down.
+fn modifiers_up(is_down: impl Fn(u16) -> bool) -> Vec<KeyInput> {
+    let down = MODIFIERS.iter().filter(|(vk, _)| is_down(*vk));
+    down.map(|&(vk, extended)| KeyInput::key(vk, Some(extended), true, 0))
+        .collect()
+}
+
+/// Releases every modifier key that is down, whoever pressed it.
+pub fn release_modifiers() {
+    if let Err(error) = send_all(&modifiers_up(is_down)) {
+        tracing::warn!(%error, "a modifier key may still be down");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +136,16 @@ mod tests {
         assert_eq!(undone(2), [(tab, true), (control, true)]);
         assert_eq!(undone(3), [(control, true)]);
         assert_eq!(undone(4), []);
+    }
+
+    /// Only the modifiers that are down are released.
+    #[test]
+    fn a_modifier_left_down_is_released() {
+        let released = |down: &[u16]| -> Vec<(u16, bool)> {
+            let releases = modifiers_up(|vk| down.contains(&vk));
+            releases.iter().map(|key| (key.vk, key.up)).collect()
+        };
+        assert_eq!(released(&[]), []);
+        assert_eq!(released(&[0x41, 0xA4]), [(0xA4, true)]);
     }
 }

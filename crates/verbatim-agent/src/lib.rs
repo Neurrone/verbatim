@@ -61,7 +61,7 @@ mod evidence;
 mod files;
 mod focus;
 mod jobs;
-mod keys;
+pub mod keys;
 pub mod low;
 mod notepad;
 mod pace;

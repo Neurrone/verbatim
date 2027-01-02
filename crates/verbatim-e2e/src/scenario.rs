@@ -13,8 +13,9 @@
 //! and that the process it launched has exited, ending it through the
 //! agent's own handle when it has not, and fails the scenario when
 //! anything will not close. It then proves nothing was left: every window
-//! shown that was not open when the scenario started must have gone,
-//! whatever its title has become. Nothing is ever ended by its image name
+//! the scenario opened must have gone, whatever its title has become. One
+//! that somebody else opened meanwhile, such as the user's own terminal, is
+//! named in the run's result and left open. Nothing is ever ended by its image name
 //! or its title.
 //!
 //! Configuration is always fixed and isolated, never the developer's own
