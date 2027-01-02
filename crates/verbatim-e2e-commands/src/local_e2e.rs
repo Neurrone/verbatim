@@ -45,7 +45,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 use verbatim_e2e::artifacts::RunResult;
-use verbatim_e2e::scenario::{REWRITE, SHARED_PACKAGES};
+use verbatim_e2e::scenario::{REWRITE, SHARED_PACKAGES, refuse_beside_the_users_verbatim};
 use xtask::workspace_root;
 
 use crate::agent::{Agent, ENDPOINT, PORT};
@@ -240,6 +240,7 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
     let (runs, remote) = (*runs, remote.as_ref());
     let root = workspace_root();
     if remote.is_none() {
+        refuse_beside_the_users_verbatim().map_err(|error| error.to_string())?;
         crate::agent::build(root)?;
         // The images the suite builds for a scenario run on this machine
         // (`verbatim_e2e`'s `build_default_source_binaries`), with the same

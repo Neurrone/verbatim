@@ -142,6 +142,16 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
         Request::NvdaRunning => Ok(ReplyPayload::NvdaRunning {
             running: session::nvda_running(),
         }),
+        Request::RunningVerbatim => session::running_verbatim().and_then(|program| {
+            let program = program.map(|program| program.into_os_string().into_string());
+            let program = program.transpose().map_err(|program| {
+                std::io::Error::other(format!(
+                    "the running Verbatim's path is no text: {}",
+                    program.display()
+                ))
+            })?;
+            Ok(ReplyPayload::RunningVerbatim { program })
+        }),
         Request::ReadCounter => Ok(ReplyPayload::Counter {
             count: verbatim_win32::clock::counter(),
         }),

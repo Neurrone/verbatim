@@ -16,7 +16,9 @@ use std::thread;
 
 use crate::agent::{Agent, ENDPOINT, PORT};
 use std::time::Duration;
-use verbatim_e2e::scenario::{EXTENSIONS, REQUIRED_FOLDERS, REWRITE};
+use verbatim_e2e::scenario::{
+    EXTENSIONS, REQUIRED_FOLDERS, REWRITE, refuse_beside_the_users_verbatim,
+};
 use xtask::workspace_root;
 
 /// `target\perf\<label>`, made fresh.
@@ -159,6 +161,7 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
     let keep = args.iter().any(|arg| arg == "--keep");
     let label = value(args, "--label")
         .unwrap_or_else(|| format!("{name}-{}-{}", build_name(&options), now_label()));
+    refuse_beside_the_users_verbatim().map_err(|error| error.to_string())?;
     let folder = output_folder(&label)?;
     let reader = build_reader()?;
 

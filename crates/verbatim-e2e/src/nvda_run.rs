@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use verbatim_agent::protocol::KeysTo;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_guardian_live::before::{InstanceWait, instance_name, wait_free};
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::{After, Keys, Reference, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both, Steps};
@@ -217,17 +216,6 @@ struct Preflight {
     locks: Vec<&'static str>,
 }
 
-/// Whether a Verbatim runs in this session: its guardian holds the instance pipe while
-/// it does.
-fn verbatim_runs() -> io::Result<bool> {
-    // The shortest wait: Windows takes 0 as the pipe's own default.
-    match wait_free(&instance_name()?, Duration::from_millis(1)) {
-        InstanceWait::Gone => Ok(false),
-        InstanceWait::Free | InstanceWait::TimedOut => Ok(true),
-        InstanceWait::Failed(error) => Err(error),
-    }
-}
-
 impl Preflight {
     fn read(scenario: &mut ScenarioRun) -> io::Result<Self> {
         let mut locks = Vec::new();
@@ -238,7 +226,7 @@ impl Preflight {
         }
         Ok(Self {
             nvda: scenario.agent().nvda_running()?,
-            verbatim: verbatim_runs()?,
+            verbatim: scenario.agent().running_verbatim()?.is_some(),
             locks,
         })
     }

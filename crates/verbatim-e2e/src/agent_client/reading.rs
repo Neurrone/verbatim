@@ -2,6 +2,7 @@
 //! line, a caret, a focus's name, and the machine's state.
 
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
@@ -45,6 +46,25 @@ impl AgentClient {
             } => Ok(running),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("NvdaRunning", &other))
+            }
+        }
+    }
+
+    /// The program of the Verbatim that runs in the agent's session, if one
+    /// does ([`Request::RunningVerbatim`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails, as when one runs whose program
+    /// cannot be read.
+    pub fn running_verbatim(&mut self) -> io::Result<Option<PathBuf>> {
+        match self.request(Request::RunningVerbatim)? {
+            Frame::Reply {
+                payload: ReplyPayload::RunningVerbatim { program },
+                ..
+            } => Ok(program.map(PathBuf::from)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("RunningVerbatim", &other))
             }
         }
     }

@@ -6,7 +6,7 @@ mod failure;
 
 use std::env::VarError;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -255,8 +255,19 @@ impl ScenarioRun {
         // opens them again next time, with their documents, which are kept
         // until their tabs close.
         let unset = lines.unwrap_or(Selection::Level(images.level));
+        let remote = is_remote();
+        let verbatim_exe = verbatim_exe_path().with_file_name(images.launched);
         let mut agent = AgentClient::connect(&agent_addr)?;
         refuse_beside_nvda(other.is_none(), || agent.nvda_running())?;
+        if other.is_none() {
+            let launched_in = if remote {
+                let folder = verbatim_exe.parent();
+                folder.unwrap_or(Path::new("")).to_path_buf()
+            } else {
+                stage_directory()
+            };
+            refuse_beside_verbatim(&launched_in, || agent.running_verbatim())?;
+        }
         close_notepad_tabs(&mut agent)?;
         let ended = agent.end_launched(CLOSE_TIMEOUT)?;
         if ended > 0 {
@@ -265,7 +276,6 @@ impl ScenarioRun {
         // Only now does no recording process of an earlier run hold its
         // folder. The stage of a remote run is the other machine's, so its
         // lock never names it.
-        let remote = is_remote();
         if !remote {
             run_lock.clear_stage(&stage_directory())?;
         }
@@ -273,7 +283,6 @@ impl ScenarioRun {
         // before the run is not the run's (`ScenarioRun::foreign_terminal_windows`).
         let _ = agent.take_foreign_terminal_windows()?;
 
-        let verbatim_exe = verbatim_exe_path().with_file_name(images.launched);
         if other.is_some() && remote {
             return Err(io::Error::other(format!(
                 "NVDA runs on this machine, where its speech is read on 127.0.0.1; unset {REMOTE_ENV}"
@@ -670,6 +679,45 @@ fn refuse_beside_nvda(
     Ok(())
 }
 
+/// [`refuse_beside_verbatim`] for a command that runs scenarios on this
+/// machine, before it builds anything: each scenario asks again as it starts.
+///
+/// # Errors
+///
+/// A Verbatim that is not an earlier run's is running, or which one is could
+/// not be read.
+pub fn refuse_beside_the_users_verbatim() -> io::Result<()> {
+    refuse_beside_verbatim(
+        &stage_directory(),
+        verbatim_agent::session::running_verbatim,
+    )
+}
+
+/// Refuses a run that launches the Verbatim in the folder `launched_in` while
+/// one from any other folder runs, whose program `running` gives: one Verbatim
+/// runs in a session, and the launch would end the other (ADR 0010, "The
+/// guardian"), leaving its user with no speech. One from that same folder is an
+/// earlier run's, which this run ends or takes over from, since nobody else
+/// starts a Verbatim there.
+fn refuse_beside_verbatim(
+    launched_in: &Path,
+    running: impl FnOnce() -> io::Result<Option<PathBuf>>,
+) -> io::Result<()> {
+    let Some(program) = running()? else {
+        return Ok(());
+    };
+    if program
+        .parent()
+        .is_some_and(|folder| folder.as_os_str().eq_ignore_ascii_case(launched_in))
+    {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "Verbatim is running, from {}, and a run of another Verbatim would end it. Exit it, then run the command again.",
+        program.display()
+    )))
+}
+
 /// Fails unless `control`'s Verbatim says it is ready.
 pub(super) fn require_ready(control: &mut ControlClient) -> io::Result<()> {
     let status = ok_or_error(control.request(Request::Status)?)?;
@@ -692,7 +740,9 @@ pub(super) fn require_ready(control: &mut ControlClient) -> io::Result<()> {
 mod tests {
     use verbatim_log::Level;
 
-    use super::{Selection, VarError, launch_filter, refuse_beside_nvda};
+    use std::path::{Path, PathBuf};
+
+    use super::{Selection, VarError, launch_filter, refuse_beside_nvda, refuse_beside_verbatim};
 
     /// Verbatim is launched with the lines asked for, or its reader's
     /// level's, and the judged lines.
@@ -737,5 +787,25 @@ mod tests {
         );
         refuse_beside_nvda(true, || Ok(false)).unwrap();
         refuse_beside_nvda(false, || panic!("a run against NVDA asked whether it runs")).unwrap();
+    }
+
+    /// A run is refused beside a Verbatim from another folder, naming it, and
+    /// not beside an earlier run's, from the folder it launches its own in.
+    #[test]
+    fn a_run_is_refused_beside_a_verbatim_that_is_not_an_earlier_runs() {
+        let beside = |program: Option<&str>| {
+            let launched_in = Path::new(r"F:\verbatim\target\e2e-stage");
+            refuse_beside_verbatim(launched_in, || Ok(program.map(PathBuf::from)))
+        };
+        beside(None).unwrap();
+        beside(Some(r"f:\Verbatim\target\e2e-stage\verbatim-guardian.exe")).unwrap();
+        for users in [
+            r"F:\verbatim\target\debug\verbatim-guardian.exe",
+            r"F:\other\target\e2e-stage\verbatim-guardian.exe",
+        ] {
+            let refused = beside(Some(users)).unwrap_err().to_string();
+            assert!(refused.starts_with("Verbatim is running"), "{refused}");
+            assert!(refused.contains(users), "{refused}");
+        }
     }
 }

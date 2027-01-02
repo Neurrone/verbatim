@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 62;
+pub const AGENT_PROTOCOL_VERSION: u32 = 63;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -252,6 +252,12 @@ pub enum Request {
     /// `wxWindowClassNR` titled `NVDA` (`nvda/source/nvda.pyw`). Answered by
     /// [`ReplyPayload::NvdaRunning`](super::reply::ReplyPayload::NvdaRunning).
     NvdaRunning,
+    /// Asks which Verbatim runs in the agent's session, as the agent's user:
+    /// the process that holds the instance pipe, which a launch of Verbatim
+    /// from another folder would end. Answered by
+    /// [`ReplyPayload::RunningVerbatim`](super::reply::ReplyPayload::RunningVerbatim),
+    /// or an error when one runs whose program cannot be read.
+    RunningVerbatim,
     /// Reads the performance counter of the agent's machine, which every
     /// process there reads alike, so that the harness can say when it
     /// acted on that machine. Answered by

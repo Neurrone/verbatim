@@ -23,8 +23,6 @@ serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-agent.workspace = true
 verbatim-control.workspace = true
-# Whether a Verbatim runs, which an NVDA run refuses (nvda_run.rs).
-verbatim-guardian-live.workspace = true
 # The ids and endings of utterances, and the trace ids a failure's log lines
 # are found by (speech.rs, artifacts.rs).
 verbatim-model.workspace = true

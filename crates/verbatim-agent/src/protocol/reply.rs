@@ -106,6 +106,11 @@ pub enum ReplyPayload {
         /// Whether NVDA's window was found.
         running: bool,
     },
+    /// Answer to [`Request::RunningVerbatim`](super::request::Request::RunningVerbatim).
+    RunningVerbatim {
+        /// The full path of its program, or none when no Verbatim runs.
+        program: Option<String>,
+    },
     /// Answer to [`Request::ReadCounter`](super::request::Request::ReadCounter).
     Counter {
         /// The performance counter, raw.

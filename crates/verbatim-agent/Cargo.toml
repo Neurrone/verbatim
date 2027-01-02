@@ -19,6 +19,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 verbatim-control.workspace = true
 verbatim-extension-rules.workspace = true
+# Which Verbatim runs, which a scenario's run would end (session.rs).
+verbatim-guardian-live.workspace = true
 verbatim-input.workspace = true
 verbatim-model.workspace = true
 verbatim-win32.workspace = true

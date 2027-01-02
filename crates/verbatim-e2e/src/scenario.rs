@@ -90,7 +90,7 @@ pub(crate) use launch_evidence::{
 pub use names::{DOCUMENT_MARKER, harness_marker, run_token};
 pub use settings::Given;
 use starting::no_verbatim;
-pub use starting::{Keeping, Launch, Start};
+pub use starting::{Keeping, Launch, Start, refuse_beside_the_users_verbatim};
 
 /// File names the artifact collectors write under, inside the directory
 /// [`crate::artifacts::scenario_dir`] names.
