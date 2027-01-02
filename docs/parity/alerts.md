@@ -61,7 +61,7 @@ Verbatim: speaks each notification's own text, as for any program (`notification
 
 What users hear: at each digit typed, NVDA says nothing for the notification and Verbatim says its text; after a paste, Verbatim may say only the start of the number. Read from NVDA's source, not heard from either reader.
 
-**Pending** (Claude, 2027-01-02), until the extension host runs NVDA's handler ([the Windows built-ins phase](../roadmap/windows-builtins.md), "Calculator").
+**Approved** until the extension host runs NVDA's handler ([the Windows built-ins phase](../roadmap/windows-builtins.md), "Calculator").
 
 ### A notification while a page in another program's window has the focus
 
@@ -70,6 +70,16 @@ NVDA speaks a notification while the focus is in the program whose process serve
 Verbatim: the same for a focus that a UI Automation event told. One that Core read from its program, as at its start, when a menu closes or the user's desktop returns, after its listener was replaced or its rules changed, or as a rule gives a control the focus in another's place, is of the program that owns its window, because no answer names the process that serves the element (`Lasting::program`, `crates/deterministic/verbatim-core/src/machinery/control.rs`).
 
 What users hear: until the focus next moves in a web page that another program's window holds, Verbatim is silent at the page's notifications and speaks the host's, and NVDA does the reverse. Read from NVDA's source, not heard from either reader.
+
+**Pending** (Claude, 2027-01-02).
+
+### A notification whose window ends as it is checked
+
+NVDA has the window's handle once it has walked to it, and goes on though the window has ended (`getNearestWindowHandle`, `UIAHandler/__init__.py`).
+
+Verbatim: a window that ends after it is found and before its facts are read is told as no window (`NoWindow::InNone`, `in_window`, `crates/deterministic/verbatim-reading/src/event/check.rs`), and a notification in none is dropped.
+
+What users hear: NVDA says the notification of a window that closes at that moment, and Verbatim does not. It is rare, since nothing is asked of the program between the two. Read from the source of both, not heard.
 
 **Pending** (Claude, 2027-01-02).
 
