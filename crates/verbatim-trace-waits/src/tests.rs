@@ -317,10 +317,10 @@ fn a_reused_thread_id_starts_a_new_thread() {
 }
 
 /// A trace from 1,000 ms to 1,500 ms of the unnamed threads of `a.exe`, `events`
-/// being each a time in milliseconds, an opcode and a payload, in which the threads
-/// 1 to 9 ran before it began. It is read for the blocked waits of `a.exe:*`, as
+/// being each a time in milliseconds, a processor, an opcode and a payload, in which
+/// the threads 1 to 9 ran before it began. It is read for the blocked waits of `a.exe:*`, as
 /// long as `--blocked` lists by default.
-fn cut_trace(events: &[(i64, u8, Vec<u8>)]) -> Waits {
+fn cut_trace(events: &[(i64, u16, u8, Vec<u8>)]) -> Waits {
     let mut waits = Waits {
         blocked_target: Some("a.exe:*".to_owned()),
         long_blocked: LONG_BLOCKED_MS * 10_000,
@@ -331,11 +331,11 @@ fn cut_trace(events: &[(i64, u8, Vec<u8>)]) -> Waits {
         waits.thread_event(THREAD_DC_START, &started(10, thread, ""), 10_000_000, 0);
     }
     // Another process's threads switch to the trace's ends.
-    waits.thread_event(CSWITCH, &switched(99, 98), 10_000_000, 1);
-    for (at, opcode, data) in events {
-        waits.thread_event(*opcode, data, at * 10_000, 0);
+    waits.thread_event(CSWITCH, &switched(99, 98), 10_000_000, 99);
+    for (at, processor, opcode, data) in events {
+        waits.thread_event(*opcode, data, at * 10_000, *processor);
     }
-    waits.thread_event(CSWITCH, &switched(98, 99), 15_000_000, 1);
+    waits.thread_event(CSWITCH, &switched(98, 99), 15_000_000, 99);
     waits.finish();
     waits
 }
@@ -367,18 +367,19 @@ fn cut(waits: &Waits, thread: u32) -> Vec<String> {
 #[test]
 fn a_wait_open_as_the_trace_ends_is_told_by_its_kind() {
     let mut events = Vec::new();
-    for thread in 1..8 {
-        events.push((1_000, CSWITCH, switched(thread, 0)));
+    for (processor, thread) in (1..8).enumerate() {
+        let processor = u16::try_from(processor).unwrap() + 1;
+        events.push((1_000, processor, CSWITCH, switched(thread, 0)));
     }
     events.extend([
-        (1_100, CSWITCH, switched(0, 1)),
-        (1_100, CSWITCH, switched(0, 2)),
-        (1_200, READY_THREAD, readied(2)),
-        (1_300, CSWITCH, left(0, 3, 1)),
-        (1_300, CSWITCH, left(0, 4, 7)),
-        (1_290, READY_THREAD, readied(5)),
-        (1_300, CSWITCH, switched(0, 5)),
-        (1_300, CSWITCH, left(0, 6, STATE_TERMINATED)),
+        (1_100, 1, CSWITCH, switched(0, 1)),
+        (1_100, 2, CSWITCH, switched(0, 2)),
+        (1_200, 0, READY_THREAD, readied(2)),
+        (1_300, 3, CSWITCH, left(0, 3, 1)),
+        (1_300, 4, CSWITCH, left(0, 4, 7)),
+        (1_290, 0, READY_THREAD, readied(5)),
+        (1_300, 5, CSWITCH, switched(0, 5)),
+        (1_300, 6, CSWITCH, left(0, 6, STATE_TERMINATED)),
     ]);
     let waits = cut_trace(&events);
     let blocked = "still blocked as the trace ended, for 400.000 ms by then, from 00:00:01.100000";
@@ -416,10 +417,69 @@ fn a_wait_open_as_the_trace_ends_is_told_by_its_kind() {
 #[test]
 fn a_running_thread_is_not_blocked() {
     let waits = cut_trace(&[
-        (1_000, CSWITCH, switched(0, 1)),
-        (1_100, CSWITCH, switched(1, 0)),
+        (1_000, 0, CSWITCH, switched(0, 1)),
+        (1_100, 0, CSWITCH, switched(1, 0)),
     ]);
     assert_eq!(cut(&waits, 1), [""; 0]);
+}
+
+/// A switch that the trace lost leaves no time on a processor that runs to the trace's
+/// end, or to a later switch on another processor, and no readying unanswered: each
+/// of these threads lacks one, and has only the time whose both ends the trace has.
+#[test]
+fn a_lost_switch_gives_no_time_and_no_ready_wait() {
+    let waits = cut_trace(&[
+        // The switch out of thread 1, before thread 8 left its processor.
+        (1_000, 1, CSWITCH, switched(1, 0)),
+        (1_100, 1, CSWITCH, switched(0, 8)),
+        // The switch in of thread 2, after its readying.
+        (1_000, 2, CSWITCH, switched(2, 0)),
+        (1_100, 2, CSWITCH, switched(0, 2)),
+        (1_200, 0, READY_THREAD, readied(2)),
+        (1_300, 2, CSWITCH, switched(0, 2)),
+        // The switches out of thread 3, from two processors, the first quiet since.
+        (1_000, 3, CSWITCH, switched(3, 0)),
+        (1_200, 4, CSWITCH, switched(3, 0)),
+        (1_300, 4, CSWITCH, switched(0, 9)),
+        // The switch in of thread 4, between two pre-emptions.
+        (1_000, 5, CSWITCH, switched(4, 0)),
+        (1_100, 5, CSWITCH, left(0, 4, 1)),
+        (1_300, 5, CSWITCH, left(0, 4, 1)),
+        // The switch out of thread 5, before its readying.
+        (1_000, 6, CSWITCH, switched(5, 0)),
+        (1_200, 0, READY_THREAD, readied(5)),
+    ]);
+    let open = |thread| {
+        let said = cut(&waits, thread);
+        said.into_iter().find(|said| said.contains("ended"))
+    };
+    let ready = "ready and not run as the trace ended, for";
+    for (thread, cpu, last) in [
+        (1, None, None),
+        (
+            2,
+            Some(1_000_000),
+            Some(
+                "still blocked as the trace ended, for 200.000 ms by then, from 00:00:01.300000"
+                    .to_owned(),
+            ),
+        ),
+        (3, None, None),
+        (
+            4,
+            Some(1_000_000),
+            Some(format!("{ready} 200.000 ms by then, from 00:00:01.300000")),
+        ),
+        (
+            5,
+            None,
+            Some(format!("{ready} 300.000 ms by then, from 00:00:01.200000")),
+        ),
+    ] {
+        assert_eq!(waits.cpu.get(&(thread, 0)).copied(), cpu, "{thread}");
+        assert_eq!(open(thread), last, "{thread}");
+        assert!(!waits.by_thread.contains_key(&(thread, 0)), "{thread}");
+    }
 }
 
 /// A wait that began before the trace has no known start, and a thread that started
@@ -427,21 +487,21 @@ fn a_running_thread_is_not_blocked() {
 #[test]
 fn a_wait_begun_before_the_trace_has_no_known_start() {
     let waits = cut_trace(&[
-        (1_010, READY_THREAD, readied(1)),
-        (1_020, CSWITCH, switched(2, 0)),
-        (1_030, THREAD_START, started(10, 20, "")),
-        (1_030, READY_THREAD, readied(20)),
-        (1_030, READY_THREAD, readied(21)),
-        (1_030, THREAD_START, started(10, 21, "")),
-        (1_030, THREAD_START, started(10, 22, "")),
-        (1_030, CSWITCH, switched(23, 0)),
-        (1_030, THREAD_START, started(10, 23, "")),
+        (1_010, 0, READY_THREAD, readied(1)),
+        (1_020, 0, CSWITCH, switched(2, 0)),
+        (1_030, 0, THREAD_START, started(10, 20, "")),
+        (1_030, 0, READY_THREAD, readied(20)),
+        (1_030, 0, READY_THREAD, readied(21)),
+        (1_030, 0, THREAD_START, started(10, 21, "")),
+        (1_030, 0, THREAD_START, started(10, 22, "")),
+        (1_030, 0, CSWITCH, switched(23, 0)),
+        (1_030, 0, THREAD_START, started(10, 23, "")),
         // Threads that ran before the trace, described only after they were
         // readied, the second of another process.
-        (1_040, READY_THREAD, readied(24)),
-        (1_040, THREAD_DC_START, started(10, 24, "")),
-        (1_050, READY_THREAD, readied(25)),
-        (1_050, THREAD_DC_START, started(11, 25, "")),
+        (1_040, 0, READY_THREAD, readied(24)),
+        (1_040, 0, THREAD_DC_START, started(10, 24, "")),
+        (1_050, 0, READY_THREAD, readied(25)),
+        (1_050, 0, THREAD_DC_START, started(11, 25, "")),
     ]);
     let said: Vec<String> = waits
         .long_blocks
@@ -471,10 +531,10 @@ fn a_wait_begun_before_the_trace_has_no_known_start() {
 #[test]
 fn a_report_lists_the_cut_waits_it_asks_for() {
     let mut waits = cut_trace(&[
-        (1_000, CSWITCH, switched(1, 0)),
-        (1_000, CSWITCH, switched(2, 0)),
-        (1_400, CSWITCH, switched(0, 1)),
-        (1_401, CSWITCH, switched(0, 2)),
+        (1_000, 0, CSWITCH, switched(1, 0)),
+        (1_000, 0, CSWITCH, switched(2, 0)),
+        (1_400, 0, CSWITCH, switched(0, 1)),
+        (1_401, 0, CSWITCH, switched(0, 2)),
     ]);
     let about = |waits: &Waits, thread: u32| -> Vec<Option<i64>> {
         let cuts = waits.cuts(&format!("a.exe:#{thread}"));

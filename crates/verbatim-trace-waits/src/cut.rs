@@ -55,13 +55,16 @@ impl Cut {
 }
 
 impl Waits {
-    /// Ends the reading: a thread still running ran until now, and what was kept
-    /// before its thread was described is dropped unless it is asked for. Nothing
-    /// of a thread that started in the trace began before it.
+    /// Ends the reading: a thread that its processor still runs ran until now, unless
+    /// it was readied since, as only one whose switch out was lost is for long. What
+    /// was kept before its thread was described is dropped unless it is asked for.
+    /// Nothing of a thread that started in the trace began before it.
     pub(super) fn finish(&mut self) {
         if let Some((_, ended)) = self.span {
-            for (id, since) in std::mem::take(&mut self.on_cpu_since) {
-                *self.cpu.entry(self.key(id)).or_default() += ended - since;
+            for (id, since) in std::mem::take(&mut self.running).into_values() {
+                if id != 0 && !self.ready_since.contains_key(&id) {
+                    *self.cpu.entry(self.key(id)).or_default() += ended - since;
+                }
             }
         }
         let mut long_blocks = std::mem::take(&mut self.long_blocks);

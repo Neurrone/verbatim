@@ -22,8 +22,8 @@
 //! its process, id and name, how many times it was woken (readied from a
 //! wait), its time on a processor (from a context switch giving it one to
 //! the next taking it away, so a thread already running when the trace
-//! began is counted from its first switch, and one still running as it ended
-//! up to there), how many ready waits it had, their median,
+//! began is counted from its first switch, one still running as it ended
+//! up to there, and time whose switch the trace lost not at all), how many ready waits it had, their median,
 //! 99.9th percentile and maximum in milliseconds, and how many were over 1,
 //! 10 and 100 ms. With `--wakers <thread name>` (or
 //! `<process.exe>:<thread name>`, as for `--stacks` below) it reports
@@ -144,9 +144,7 @@ struct Waits {
     by_thread: HashMap<ThreadKey, Vec<i64>>,
     /// How many times each thread was readied from a wait: its wake-ups.
     woken: HashMap<ThreadKey, usize>,
-    /// When each running thread was given its processor, and each thread's
-    /// time on a processor, in 100-nanosecond units.
-    on_cpu_since: HashMap<u32, i64>,
+    /// Each thread's time on a processor, in 100-nanosecond units.
     cpu: HashMap<ThreadKey, i64>,
     /// Each thread's process.
     process_of: HashMap<ThreadKey, u32>,
@@ -169,10 +167,11 @@ struct Waits {
     started: HashSet<ThreadKey>,
     /// The threads already ready as the trace began, and when each first ran.
     ready_before: HashMap<ThreadKey, i64>,
-    /// The thread running on each processor, by its index, from the
-    /// context switches: the thread that readies another, since a ready
-    /// event does not name it.
-    running: HashMap<u16, u32>,
+    /// The thread running on each processor, by its index, and when it was given
+    /// it, from the context switches: the thread that readies another, since a
+    /// ready event does not name it. Thread 0 is the idle thread, or one not known
+    /// since the trace lost a switch.
+    running: HashMap<u16, (u32, i64)>,
     /// The thread name whose readying stacks are collected, if any.
     stack_target: Option<String>,
     /// The stacks walked.

@@ -154,13 +154,12 @@ impl Waits {
         }
         match opcode {
             CSWITCH => {
-                if let Some(new) = u32_at(data, 0) {
-                    self.running.insert(processor, new);
-                    if let Some(index) = self.awaiting_switch_in.remove(&new) {
-                        self.walk_due.insert(processor, WalkOf::Waited(index));
-                    }
+                if let Some(new) = u32_at(data, 0)
+                    && let Some(index) = self.awaiting_switch_in.remove(&new)
+                {
+                    self.walk_due.insert(processor, WalkOf::Waited(index));
                 }
-                self.cswitch(data, time);
+                self.cswitch(data, time, processor);
             }
             READY_THREAD => {
                 if let Some(id) = u32_at(data, 0) {
@@ -175,7 +174,7 @@ impl Waits {
                     self.ready_since.entry(id).or_insert(time);
                     *self.woken.entry(thread).or_default() += 1;
                     let first = self.seen.insert(thread);
-                    let waker = self.key(self.running.get(&processor).copied().unwrap_or(0));
+                    let waker = self.running_on(processor);
                     if let Some(since) = self.blocked_since.remove(&id) {
                         if time - since >= SHORTEST_BLOCKED {
                             self.wakes.push((thread, waker, time - since));
@@ -242,7 +241,7 @@ impl Waits {
                         time,
                         processor,
                         thread: self.key(id),
-                        waker: self.key(self.running.get(&processor).copied().unwrap_or(0)),
+                        waker: self.running_on(processor),
                         reason: byte(4).cast_signed(),
                         increment: byte(5).cast_signed(),
                         flag: byte(6).cast_signed(),
@@ -256,6 +255,20 @@ impl Waits {
     /// The thread that now has the id `id`.
     pub(super) fn key(&self, id: u32) -> ThreadKey {
         (id, self.generation.get(&id).copied().unwrap_or(0))
+    }
+
+    /// The thread running on `processor`, thread 0 when that is not known.
+    fn running_on(&self, processor: u16) -> ThreadKey {
+        self.key(self.running.get(&processor).map_or(0, |&(id, _)| id))
+    }
+
+    /// No processor is known to run the thread `id` now.
+    fn stopped(&mut self, id: u32) {
+        for (running, _) in self.running.values_mut() {
+            if *running == id {
+                *running = 0;
+            }
+        }
     }
 
     /// Whether the span from `from`, none when that was before the trace, to
@@ -301,10 +314,29 @@ impl Waits {
         self.awaiting_switch_in.insert(thread.0, index);
     }
 
-    fn cswitch(&mut self, data: &[u8], time: i64) {
+    /// A context switch. Where the thread it takes the processor from is not the
+    /// one last given it, the trace lost a switch between them: neither's time on
+    /// the processor is known, and a readying of the one leaving was answered by
+    /// the switch in that was lost.
+    fn cswitch(&mut self, data: &[u8], time: i64, processor: u16) {
         let (Some(new), Some(old)) = (u32_at(data, 0), u32_at(data, 4)) else {
             return;
         };
+        match self.running.get(&processor) {
+            Some(&(running, since)) if running == old => {
+                if old != 0 {
+                    *self.cpu.entry(self.key(old)).or_default() += time - since;
+                }
+            }
+            Some(_) => {
+                self.ready_since.remove(&old);
+            }
+            // The processor's first switch: `old` ran there since before the trace.
+            None => {}
+        }
+        self.stopped(old);
+        self.stopped(new);
+        self.running.insert(processor, (new, time));
         let first = self.seen.insert(self.key(new));
         self.seen.insert(self.key(old));
         if let Some(since) = self.ready_since.remove(&new) {
@@ -317,12 +349,6 @@ impl Waits {
         }
         // One readied just before its switch out was logged has both.
         self.blocked_since.remove(&new);
-        if new != 0 {
-            self.on_cpu_since.insert(new, time);
-        }
-        if let Some(since) = self.on_cpu_since.remove(&old) {
-            *self.cpu.entry(self.key(old)).or_default() += time - since;
-        }
         // Taken off the processor while still ready: pre-empted, so it
         // waits from now; otherwise it blocks until something readies it,
         // unless it ended.
@@ -353,7 +379,7 @@ impl Waits {
         if self.ended.remove(&id) {
             *self.generation.entry(id).or_default() += 1;
             self.ready_since.remove(&id);
-            self.on_cpu_since.remove(&id);
+            self.stopped(id);
             self.blocked_since.remove(&id);
             self.awaiting_switch_in.remove(&id);
         }
