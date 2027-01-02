@@ -15,6 +15,7 @@ How sounds are loaded, converted, kept and played is one design with the themes 
 
 ### Own work
 
+- [ ] One wrong value in a theme's file, such as a report word of a later version or a negative gain, costs that indication alone: it is named as a `ThemeProblem` and the rest of the theme is used. Today it refuses the whole theme, and only the log says so (`Manifest`, `crates/verbatim-themes/src/installed.rs`).
 - [ ] An earcon theme beside the default theme, which matches NVDA's defaults plus Verbatim's own cues and the error sound for a spelling error (decided 2026-10-07).
 - [ ] Themes switched at run time with no restart, and themes as packages from extensions.
 

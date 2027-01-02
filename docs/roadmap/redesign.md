@@ -30,7 +30,7 @@ Core's types, owners and layers made sound before the phases that build on them,
 
 The steps in outline, each split into items as it is designed.
 
-- [ ] Guards: what the replay compares has pinned names; tests compare values rather than the debug text of internal types. The replay checks for facts carried over a wait already, in `cargo xtask check` and on GitHub's Windows jobs.
+- [x] Guards: the replay checks for facts carried over a wait, in `cargo xtask check` and on GitHub's Windows jobs. Pinned names for what the replay compares, and every test comparing values in place of debug text, were studied and are not worth building.
 - [x] Core's source in three folders, and its machinery in six, that say what they hold, each file moved whole.
 - [x] `verbatim-jobs`: which piece of Core's work runs next, a crate that names nothing of Core.
 - [x] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.

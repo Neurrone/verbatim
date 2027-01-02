@@ -165,7 +165,7 @@ Decided, and not wired into the rewrite:
 
 ### Moved from the skeleton
 
-- [ ] The English texts split by area, such as roles and states, commands, settings, and character names, in place of the one `verbatim.ftl`. Code names a text by its key alone, checked as it compiles. The pseudo-locale test and `cargo xtask`'s checks read every file, and a language's folder may hold the same files. With it, the guide of `verbatim-i18n` is rewritten.
+- [ ] The English texts split by area, such as roles and states, commands, settings, and character names, in place of the one `verbatim.ftl`. Code names a text by its key alone, checked as it compiles. The pseudo-locale test and `cargo xtask`'s checks read every file, and a language's folder may hold the same files. With it, the guide of `verbatim-i18n` is rewritten. With it too, a count is given to Fluent as a number and not as text, so that a language with three plural forms can say "2 lines" and "5 lines" right.
 - [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/commands_and_events/acceptance.rs`. Remaining: the Windows Forms combo box, whose requested events the acceptance is given none of today ([focus events](../parity/focus-events.md), "The value of a Windows Forms combo box as the user arrows through it").
 - [ ] Port NVDA's exact-output tests as tests of the existing ports: `nvda/tests/unit/test_speechShortcutKeys.py` (10) and the four of `nvda/tests/unit/test_controlTypes.py` in `TestProcessStates` and `TestStateOrder`.
 - [ ] Sleep mode as a field of the application's record.
