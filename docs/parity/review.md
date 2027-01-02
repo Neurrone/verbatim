@@ -32,7 +32,7 @@ With no navigator object each navigator command says "No navigator object" in bo
 
 Verbatim says "No navigator object" for every command where the program's reader ended, where the focus's element could not be found ([backends](backends.md), "Focus elements an outpost cannot find"), and before the first focus, where NVDA has the desktop. Until the reader of a closed program has ended, a move says its edge, as NVDA's.
 
-**Pending** (Claude, 2027-01-02). Recommended: as built, since it says what is the matter, where NVDA says a dead control's role or nothing.
+**Approved** (Dickson, 2027-01-02): Verbatim keeps its message, since it says what is the matter, where NVDA says a dead control's role or nothing.
 
 ### Report of the current object, pressed again
 
