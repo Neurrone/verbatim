@@ -24,9 +24,9 @@ use verbatim_protocol::peer::{
 };
 
 use crate::node::AnswerPrograms;
-use crate::platform::{Access, CallErrorExt, UnopenedElement, Value};
+use crate::platform::{Access, CallErrorExt, UnopenedElement};
 use crate::platform::{CallError, CallbackApis, cached};
-use crate::values::{self, Nearest, Unread, uia};
+use crate::values::{self, Nearest, OpenedValue, Unread, uia};
 use verbatim_protocol::peer::tell::event_source::FOLLOWED;
 use verbatim_rule_matcher::{Answer, Happened};
 use verbatim_rule_types::{EarlyText, Text, UiaPlainKind};
@@ -456,16 +456,7 @@ pub(crate) fn uia_heard<P: CallbackApis + Witnessed, K: HeardKind>(
     // A process that cannot be read is none: the event is not heard.
     let process = match cached(api, &sender, uia::PROCESS_ID, Access::DefaultIfLacking).or_fail() {
         // A process id of 0, or below, names no process.
-        Ok(Value::I4(pid)) => u32::try_from(pid).ok().and_then(Pid::known),
-        Ok(
-            Value::Absent
-            | Value::Bool(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed,
-        ) => None,
+        Ok(pid) => values::count_of(&pid).and_then(Pid::known),
         Err(CallError::Missed(miss)) => return Err(NotHeard::Missed(miss)),
         // Its window's process stands in.
         Err(error) => {
@@ -534,7 +525,7 @@ fn brought_value<P: CallbackApis + Witnessed>(
     api: &mut P,
     sender: &P::Element,
     property: UiaPropertyId,
-) -> Result<Result<Value, AppFailure>, NotHeard> {
+) -> Result<Result<OpenedValue, AppFailure>, NotHeard> {
     match cached(api, sender, property, Access::DefaultIfLacking).or_fail() {
         Ok(value) => Ok(Ok(value)),
         Err(CallError::Failed(failure)) => Ok(Err(failure)),
@@ -557,14 +548,14 @@ fn progress<P: CallbackApis + Witnessed>(
     api: &mut P,
     (sender, nearest): (&P::Element, Nearest),
 ) -> Result<DesktopEvent, NotHeard> {
-    let Ok(Value::R8(value)) = brought_value(api, sender, uia::RANGE_VALUE)? else {
-        return Err(NotHeard::NoValue);
-    };
+    let value = brought_value(api, sender, uia::RANGE_VALUE)?;
+    let value = (value.ok().as_ref())
+        .and_then(values::real_of)
+        .ok_or(NotHeard::NoValue)?;
     let mut bound = |id| match brought_value(api, sender, id)? {
-        Ok(Value::R8(bound)) => Ok(bound),
         // A bound not given is UI Automation's default.
-        Ok(Value::Absent) => Ok(0.0),
-        Ok(_) => Err(NotHeard::NoValue),
+        Ok(bound) if bound.is_absent() => Ok(0.0),
+        Ok(bound) => values::real_of(&bound).ok_or(NotHeard::NoValue),
         Err(failure) => {
             log::debug!(
                 Category::Events,

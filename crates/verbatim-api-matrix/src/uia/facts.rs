@@ -373,7 +373,7 @@ fn a_texts_controls_are_read_by_raw_calls() {
         let children: Vec<_> = children.map(|child| child.expect("a read")).collect();
         let id = |element| {
             let read = cached(api, element, uia::AUTOMATION_ID, Access::DefaultIfLacking);
-            read.or_fail().expect("its id")
+            read.as_given().expect("its id")
         };
         let ids: Vec<_> = children.iter().map(id).collect();
         let expected = ["fruit", "bread"].map(|id| Value::Text(id.to_owned()));
@@ -384,7 +384,7 @@ fn a_texts_controls_are_read_by_raw_calls() {
         let around = api.enclosing_element(&fruit, &request);
         let around = around.expect("made").expect("a read").expect("an element");
         let around = cached(api, &around, uia::AUTOMATION_ID, Access::DefaultIfLacking);
-        let around = around.or_fail().expect("its id");
+        let around = around.as_given().expect("its id");
         assert_eq!(around, Value::Text("fruit".to_owned()));
 
         let asked = vec![WEIGHT, STRIKETHROUGH, uia::attribute::IS_READ_ONLY];
@@ -548,7 +548,7 @@ fn children_after(change: &str) -> Result<Vec<Value>, Ended> {
                 let id = |child| {
                     let child = platform.refresh(child, &[uia::AUTOMATION_ID])?;
                     let api = platform.api();
-                    cached(api, &child, uia::AUTOMATION_ID, Access::DefaultIfLacking).or_fail()
+                    cached(api, &child, uia::AUTOMATION_ID, Access::DefaultIfLacking).as_given()
                 };
                 children.iter().map(id).collect::<Call<Vec<_>>>()
             });
@@ -704,7 +704,7 @@ fn the_focus_answers() {
                 .focused(&[uia::NAME])
                 .expect("the focus");
             let kind = cached(platform.api(), &focus, uia::NAME, Access::DefaultIfLacking);
-            let name = kind.or_fail().expect("its name");
+            let name = kind.as_given().expect("its name");
             assert_eq!(name, Value::Text("Notes".to_owned()));
         },
         &format!("disconnect {}", Child::Notes.id()),

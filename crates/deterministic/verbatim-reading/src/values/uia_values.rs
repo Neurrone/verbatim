@@ -1,5 +1,6 @@
 //! Each property's value read from a UI Automation element.
 
+use super::asked::{count_of, flag_of, number_of, real_of, reals_of, text_of};
 use super::{Asked, AskedWindow, Nearest, cached, class_above, facts, own_window_read, rect, uia};
 use crate::api_reads::{CachedRead, UiaRead, uia_read};
 use crate::facts::header_text::Headers;
@@ -17,23 +18,6 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
 use verbatim_windows_calls::property_rows::UiaConversion;
 use verbatim_windows_calls::raw::Raw;
-
-/// `value` as a text that no element is without, empty for one that gives
-/// none: NVDA's getters answer a name, a description, an automation id, a
-/// class name, a framework and a provider description so
-/// (`NVDAObjects/UIA/__init__.py` 1851 to 1891).
-pub(crate) fn text_of(value: Value) -> String {
-    match value {
-        Value::Text(text) => text,
-        Value::Absent
-        | Value::Bool(_)
-        | Value::I4(_)
-        | Value::R8(_)
-        | Value::I4s(_)
-        | Value::R8s(_)
-        | Value::Mixed => String::new(),
-    }
-}
 
 /// `number`, whose property's read fails when it is not finite, as a value
 /// of a type no reader reads does.
@@ -167,16 +151,9 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 count.map(PropertyValue::Count)
             }
             UiaConversion::Flag => flag_of(&self.ask(first).or_fail()?).map(PropertyValue::Flag),
-            UiaConversion::Rect => match self.ask(first).or_fail()? {
-                Value::R8s(sides) => rect(&sides).map(PropertyValue::Rect),
-                Value::Absent
-                | Value::Bool(_)
-                | Value::I4(_)
-                | Value::R8(_)
-                | Value::Text(_)
-                | Value::I4s(_)
-                | Value::Mixed => None,
-            },
+            UiaConversion::Rect => reals_of(self.ask(first).or_fail()?)
+                .and_then(|sides| rect(&sides))
+                .map(PropertyValue::Rect),
             UiaConversion::Window => self.own_window()?.map(PropertyValue::Window),
             UiaConversion::Process => count_of(&self.ask(first).or_fail()?)
                 .and_then(Pid::known)
@@ -354,66 +331,5 @@ pub(crate) fn answered<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>>
             error.log_taken(taken);
             Ok(None)
         }
-    }
-}
-
-/// `value`, when it is a flag.
-pub(crate) const fn flag_of(value: &Value) -> Option<bool> {
-    match value {
-        Value::Bool(flag) => Some(*flag),
-        Value::Absent
-        | Value::I4(_)
-        | Value::R8(_)
-        | Value::Text(_)
-        | Value::I4s(_)
-        | Value::R8s(_)
-        | Value::Mixed => None,
-    }
-}
-
-/// `value`, when it is a real number.
-pub(crate) const fn real_of(value: &Value) -> Option<f64> {
-    match value {
-        Value::R8(number) => Some(*number),
-        Value::Absent
-        | Value::Bool(_)
-        | Value::I4(_)
-        | Value::Text(_)
-        | Value::I4s(_)
-        | Value::R8s(_)
-        | Value::Mixed => None,
-    }
-}
-
-/// `value`, when it is a text, an empty one included.
-pub(crate) fn given_text(value: Value) -> Option<String> {
-    match value {
-        Value::Text(text) => Some(text),
-        Value::Absent
-        | Value::Bool(_)
-        | Value::I4(_)
-        | Value::R8(_)
-        | Value::I4s(_)
-        | Value::R8s(_)
-        | Value::Mixed => None,
-    }
-}
-
-/// `value`, when it is a count.
-fn count_of(value: &Value) -> Option<u32> {
-    number_of(value).and_then(|count| u32::try_from(count).ok())
-}
-
-/// `value`, when it is a whole number.
-pub(crate) const fn number_of(value: &Value) -> Option<i32> {
-    match value {
-        Value::I4(number) => Some(*number),
-        Value::Absent
-        | Value::Bool(_)
-        | Value::R8(_)
-        | Value::Text(_)
-        | Value::I4s(_)
-        | Value::R8s(_)
-        | Value::Mixed => None,
     }
 }

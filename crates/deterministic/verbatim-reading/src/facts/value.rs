@@ -3,9 +3,11 @@
 
 use super::{ObjectSays, OfElement, OfObject, Reads};
 use crate::answers::{self, Attribute};
-use crate::platform::{Access, Apis, Call, CallbackApis, Platform, TextField};
-use crate::values::uia_values::{finite, given_text, real_of};
-use crate::values::{Cached, Msaa, Uia, answered, beside, number_of, text_of, uia};
+use crate::platform::{Access, Apis, Call, CallbackApis, Platform, TextField, Value};
+use crate::values::uia_values::finite;
+use crate::values::{
+    Cached, Msaa, OpenedValue, Uia, answered, beside, given_text, number_of, real_of, text_of, uia,
+};
 use verbatim_model::property::props;
 use verbatim_windows_calls::api::Witnessed;
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -122,16 +124,21 @@ impl<P: Apis> Uia<'_, P> {
         let name = self
             .platform
             .current(&first, uia::NAME, Access::DefaultIfLacking);
-        Ok(answered(name, TAKEN)?.and_then(given_text))
+        Ok(answered(name, TAKEN)?.and_then(name_given))
     }
 }
 
 /// The name a program read of a selected element, none where there is none.
 fn name_of(read: &Raw) -> Option<String> {
     match answers::attribute(read) {
-        Attribute::Value(name) => given_text(name),
+        Attribute::Value(name) => name_given(name),
         Attribute::Object | Attribute::Unreadable => None,
     }
+}
+
+/// The name that `value` gives, where it is one.
+fn name_given(value: Value) -> Option<String> {
+    given_text(OpenedValue::of(uia::NAME, value))
 }
 
 #[cfg(test)]

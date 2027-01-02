@@ -1,8 +1,8 @@
 //! How many items are selected in what manages an item's selection.
 
 use super::{OfElement, Reads};
-use crate::platform::{Apis, Call, Value};
-use crate::values::{Told, Uia, alone, uia};
+use crate::platform::{Apis, Call};
+use crate::values::{Told, Uia, alone, count_of, uia};
 use verbatim_model::property::props;
 
 /// How many items are selected in the element's selection container, by one call
@@ -32,11 +32,7 @@ impl OfElement for props::SelectedInContainer {
             selectable: None,
         };
         let count = read.cached().ask(uia::SELECTED_COUNT).or_fail()?;
-        Ok(if let Value::I4(count) = count {
-            u32::try_from(count).ok()
-        } else {
-            None
-        })
+        Ok(count_of(&count))
     }
 }
 

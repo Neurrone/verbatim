@@ -26,11 +26,12 @@ pub fn cached<A: UiaCacheApi + Witnessed>(
     access: Access,
 ) -> Asked {
     let ignore = access == Access::AbsentIfLacking;
-    Asked::new(match api.cached(element, &property, &ignore) {
+    let read = match api.cached(element, &property, &ignore) {
         Ok(Ok(read)) => answers::value(&read),
         Ok(Err(why)) => Err(uncached(property, why)),
         Err(miss) => Err(missed(miss)),
-    })
+    };
+    Asked::new(property, read)
 }
 
 /// Why a cached read of `property` gave no value.

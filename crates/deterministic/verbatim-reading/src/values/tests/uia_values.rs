@@ -13,8 +13,40 @@ use verbatim_model::window::RawWindow;
 use verbatim_model::{CellPosition, LiveSetting, Rect, TableCounts, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, CachedId};
+use verbatim_test_log::{kinds, logged};
 use verbatim_window_facts::WindowNow;
 use verbatim_windows_calls::property_rows::{UiaConversion, UiaRow, rows};
+
+/// A value of another kind than its property's is taken as lacking, and logged once
+/// with the property's id; one that the element does not give is not logged.
+#[test]
+fn a_value_of_another_kind_is_lacking_and_logged_with_its_property() {
+    let number = || Value::I4(1);
+    let cases = [
+        (uia::NAME, PropertyId::Name, number()),
+        (uia::VALUE, PropertyId::Value, number()),
+        (GRID_ROW_COUNT, PropertyId::TableCounts, text("1")),
+        (BOUNDING_RECTANGLE, PropertyId::Rect, number()),
+        (uia::HAS_KEYBOARD_FOCUS, PropertyId::States, number()),
+        (uia::RANGE_VALUE, PropertyId::RangeValue, number()),
+    ];
+    for (property, id, other) in cases {
+        let read = |value| {
+            let mut script = element(&[(property, value)]);
+            logged(|| readings(&mut script, &[id]))
+        };
+        let (lacking, lines) = read(Value::Absent);
+        assert_eq!(kinds(&lines), [], "{id:?}");
+        let (taken, lines) = read(other);
+        assert_eq!(taken, lacking, "{id:?}");
+        let [line] = lines.as_slice() else {
+            panic!("{id:?}: {lines:?}");
+        };
+        assert_eq!(line.kind, verbatim_log::LineKind::DebugWarning);
+        let named = ("property", property.0.to_string());
+        assert!(line.fields.contains(&named), "{line:?}");
+    }
+}
 
 /// No text but the value is ever missing: an element that gives none has an
 /// empty one. Each is asked by the id that has the property's own name.

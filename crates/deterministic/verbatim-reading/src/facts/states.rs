@@ -5,7 +5,9 @@ use crate::platform::{Apis, Call, CallbackApis, Platform, Value};
 use crate::values::roles::{
     IA2_STATE_DEFUNCT, role_of_msaa, states_of_ia2, states_of_msaa, transform_role_states,
 };
-use crate::values::{Cached, Msaa, Plain, PlainField, Uia, answered, beside, number_of, uia};
+use crate::values::{
+    Cached, Msaa, Plain, PlainField, Uia, answered, beside, number_of, numbers_of, uia,
+};
 use verbatim_model::property::props;
 use verbatim_model::{Role, State, StateSet};
 use verbatim_windows_calls::api::Witnessed;
@@ -99,16 +101,8 @@ impl OfCache for props::States {
             from.set_or_unset(uia::CAN_SELECT_MULTIPLE)?,
         );
         // 2084 to 2099.
-        let comment = match from.ask(uia::ANNOTATION_TYPES).or_unset()? {
-            Value::I4s(types) => types.contains(&uia::annotation::COMMENT),
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::R8s(_)
-            | Value::Mixed => false,
-        };
+        let types = numbers_of(from.ask(uia::ANNOTATION_TYPES).or_unset()?);
+        let comment = types.is_some_and(|types| types.contains(&uia::annotation::COMMENT));
         set(State::HasComment, comment);
         set(State::Dragging, from.set_or_unset(uia::IS_GRABBED)?);
         // TODO(port): a menu item's checked state in its legacy MSAA state, which

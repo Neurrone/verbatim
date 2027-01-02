@@ -122,7 +122,7 @@ fn after_its_window_is_destroyed() {
                 uia::CLASS_NAME,
                 Access::AbsentIfLacking,
             )
-            .or_fail();
+            .as_given();
             made.send(()).expect("the test waits");
             reads.recv().expect("the window is destroyed");
             let live = platform.current(&element, uia::CLASS_NAME, Access::AbsentIfLacking);
@@ -132,7 +132,7 @@ fn after_its_window_is_destroyed() {
                 uia::CLASS_NAME,
                 Access::AbsentIfLacking,
             )
-            .or_fail();
+            .as_given();
             (before, live, after)
         })
     });

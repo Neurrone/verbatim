@@ -14,7 +14,7 @@ use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
 use crate::platform::{
     Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, MsaaObject,
-    Platform, SeenWindow, Value,
+    Platform, SeenWindow,
 };
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
@@ -33,14 +33,16 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Missed, UiaCacheApi, Witnessed};
 use verbatim_windows_calls::property_rows::{MsaaRow, WindowRead};
 
-pub use asked::Asked;
-pub(crate) use asked::alone;
+pub use asked::{Asked, OpenedValue};
+pub(crate) use asked::{
+    alone, count_of, flag_of, given_text, number_of, numbers_of, real_of, text_of,
+};
 pub(crate) use asked_window::AskedWindow;
 pub(crate) use controls::{ControlReads, WindowsMet};
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use msaa_values::{Msaa, beside};
 pub(crate) use roles::states_of_msaa;
-pub(crate) use uia_values::{Cached, Told, Uia, answered, flag_of, number_of, text_of};
+pub(crate) use uia_values::{Cached, Told, Uia, answered};
 
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
@@ -362,16 +364,8 @@ pub(crate) fn cached_runtime_id<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
 ) -> Call<Option<ElementKey>> {
-    Ok(match cached(api, element, uia::RUNTIME_ID).or_fail()? {
-        Value::I4s(id) => crate::platform::element_key(id).ok(),
-        Value::Absent
-        | Value::Bool(_)
-        | Value::I4(_)
-        | Value::R8(_)
-        | Value::Text(_)
-        | Value::R8s(_)
-        | Value::Mixed => None,
-    })
+    let id = numbers_of(cached(api, element, uia::RUNTIME_ID).or_fail()?);
+    Ok(id.and_then(|id| crate::platform::element_key(id).ok()))
 }
 
 /// An element's nearest window, as the reader that reads it knows it.
@@ -552,16 +546,8 @@ fn own_window_read<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
 ) -> Call<Option<WindowHandle>> {
-    Ok(match cached(api, element, uia::NATIVE_WINDOW).or_fail()? {
-        Value::I4(handle) => window_of(handle),
-        Value::Absent
-        | Value::Bool(_)
-        | Value::R8(_)
-        | Value::Text(_)
-        | Value::I4s(_)
-        | Value::R8s(_)
-        | Value::Mixed => None,
-    })
+    let window = cached(api, element, uia::NATIVE_WINDOW).or_fail()?;
+    Ok(number_of(&window).and_then(window_of))
 }
 
 /// A property from an element's cache, which its request filled: a local

@@ -125,7 +125,7 @@ fn the_senders_runtime_id_is_read_with_no_call() {
             uia::RUNTIME_ID,
             Access::AbsentIfLacking,
         )
-        .or_fail();
+        .as_given();
         let live = with_client(Charge::Unleased(calls.end()), unrecorded());
         let mut platform = Platform::new(live.expect("a client"), Runs::Listener);
         let live = platform.runtime_id(&sender);
