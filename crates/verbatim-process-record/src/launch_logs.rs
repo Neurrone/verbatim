@@ -33,8 +33,8 @@ pub fn launch_log_dir(exe_dir: &Path) -> PathBuf {
 /// Makes this launch's log directory, [`launch_log_dir`]: empties it if an
 /// earlier process with the same pid left one, and removes all but the
 /// newest [`KEPT_LAUNCH_LOGS`] launch directories (by the time a file was
-/// last created in each), along with any log the earlier layout left
-/// directly in `logs`. An older launch that is still running keeps its
+/// last created in each). Whatever else is in `logs`, a file or a folder
+/// whose name is no pid, is no launch's and stays. An older launch that is still running keeps its
 /// directory whole, from before it opens a file there: the directory's name
 /// is its pid, so whether it runs is asked of Windows, and a later launch
 /// removes the directory once it has ended.
@@ -53,34 +53,35 @@ pub fn make_launch_logs(exe_dir: &Path) -> std::io::Result<PathBuf> {
     let mut launches = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            if path != own {
-                let modified = entry.metadata().and_then(|metadata| metadata.modified());
-                launches.push((modified.ok(), path));
-            }
-        } else if path.extension().is_some_and(|extension| extension == "log") {
-            let _ = fs::remove_file(&path);
+        let Some(pid) = launch_of(&path) else {
+            continue;
+        };
+        if path.is_dir() && path != own {
+            let modified = entry.metadata().and_then(|metadata| metadata.modified());
+            launches.push((modified.ok(), pid, path));
         }
     }
     launches.sort_by_key(|launch| std::cmp::Reverse(launch.0));
-    for (_, path) in launches.into_iter().skip(KEPT_LAUNCH_LOGS - 1) {
-        if launch_ended(&path) {
+    for (_, pid, path) in launches.into_iter().skip(KEPT_LAUNCH_LOGS - 1) {
+        if launch_ended(pid) {
             let _ = fs::remove_dir_all(path);
         }
     }
     Ok(own)
 }
 
-/// Whether the launch whose log directory is `path` has ended: no process
-/// has the pid it is named for. One that cannot be read may still run. A
-/// pid Windows has given to another process since keeps the directory until
-/// that one ends; a name that is no pid is no launch's.
-fn launch_ended(path: &Path) -> bool {
-    let name = path.file_name().and_then(|name| name.to_str());
-    match name.and_then(|name| name.parse().ok()).and_then(Pid::known) {
-        Some(pid) => read_process(pid) == ProcessRead::Ended,
-        None => true,
-    }
+/// The launch whose log directory `path` is, by the pid it is named for;
+/// `None` for a name that is no pid.
+fn launch_of(path: &Path) -> Option<Pid> {
+    let name = path.file_name()?.to_str()?;
+    name.parse().ok().and_then(Pid::known)
+}
+
+/// Whether the launch `pid` has ended: no process has the pid. One that
+/// cannot be read may still run. A pid Windows has given to another process
+/// since keeps the launch's directory until that one ends.
+fn launch_ended(pid: Pid) -> bool {
+    read_process(pid) == ProcessRead::Ended
 }
 
 /// Makes [`VERBATIM_LOG`] in `folder`, the launch's, this process's standard
@@ -173,7 +174,12 @@ mod tests {
     /// Makes launch `pid`'s folder in `logs`, holding `files`, last changed
     /// `minutes` ago.
     fn launch(logs: &Path, pid: u32, files: &[&str], minutes: u64) -> PathBuf {
-        let folder = logs.join(pid.to_string());
+        folder(logs, &pid.to_string(), files, minutes)
+    }
+
+    /// Makes the folder `name` in `logs` as [`launch`] does.
+    fn folder(logs: &Path, name: &str, files: &[&str], minutes: u64) -> PathBuf {
+        let folder = logs.join(name);
         fs::create_dir_all(&folder).unwrap();
         for file in files {
             fs::write(folder.join(file), "a line").unwrap();
@@ -236,5 +242,30 @@ mod tests {
         make_launch_logs(&parent).unwrap();
         assert!(!kept(&starting) && !kept(&running));
         assert!(ended[..9].iter().all(kept));
+    }
+
+    /// What is no launch's stays however many launches are newer, and takes
+    /// the place of none: a folder whose name is no pid, and a log copied
+    /// into `logs` itself.
+    #[test]
+    fn what_no_launch_made_stays() {
+        let parent = TempFolder::new("launch-logs-others");
+        let logs = parent.join("logs");
+        let by_hand = [("kept by hand", 0), ("0", 90)]
+            .map(|(name, minutes)| folder(&logs, name, &["verbatim.log"], minutes));
+        let copied = logs.join("verbatim.log");
+        fs::write(&copied, "a line").unwrap();
+        let ended: Vec<PathBuf> = (0..10)
+            .map(|n| launch(&logs, 4_000_000_000 + n * 4, &[], 1 + u64::from(n)))
+            .collect();
+        make_launch_logs(&parent).unwrap();
+        assert!(copied.exists());
+        assert!(
+            by_hand
+                .iter()
+                .all(|folder| folder.join("verbatim.log").exists())
+        );
+        assert!(ended[..9].iter().all(|folder| folder.exists()));
+        assert!(!ended[9].exists());
     }
 }
