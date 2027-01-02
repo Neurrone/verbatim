@@ -15,7 +15,7 @@
 
 use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{NoAnswer, UiaForRules, WinEvent, WinEventTell};
+use verbatim_protocol::peer::{EventKind, NoAnswer, UiaForRules, WinEvent, WinEventTell};
 use verbatim_rule_matcher::{Answer, Ask, Happened, Told};
 use verbatim_rule_types::{
     ControlFlag, ControlType, EventRule, ModuleName, MsaaKind, Pattern, ProgramName, Property,
@@ -582,8 +582,10 @@ impl Tested<'_> {
 }
 
 /// Judges a listener's UI Automation event other than a focus as it arrives, by
-/// the rules of `by` and by acceptance (`UIAHandler/__init__.py` 819 to 832). The
-/// listener's callback drops were made before it told. What a rule did to have it taken
+/// the rules of `by` and by acceptance (`UIAHandler/__init__.py` 819 to 832). A
+/// notification of an element in no window counts by a rule alone, as
+/// `shouldProcessUIANotificationEvent` has it (`appModuleHandler.py` 817 to 845); one whose
+/// window was found and not read is in a window. The listener's callback drops were made before it told. What a rule did to have it taken
 /// joins `did`, and `Err` is why nothing is queued for it.
 pub(in crate::machinery) fn uia_event(
     event: UiaDesktopEvent,
@@ -592,6 +594,11 @@ pub(in crate::machinery) fn uia_event(
     did: &mut Vec<Decision>,
 ) -> Result<TakenUia, Decision> {
     let passed = rules(event.for_rules(by), did)?;
+    if event.kind() == EventKind::UiaNotification
+        && let NearWindow::None = event.window()
+    {
+        passed.lifts(Acceptance::Refused(WhyNot::InNoWindow), did)?;
+    }
     let named = Named::tested(event.kind());
     passed.accept(named, event.window().facts(), background, did)?;
     let from = passed.taken_from();

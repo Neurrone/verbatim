@@ -3,7 +3,7 @@
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{NotificationKind, NotificationProcessing, Role};
 use verbatim_protocol::peer::{
-    DesktopEvent, FromListener, ListenerTell, NoWindow, ProcessKey, ProcessRun, fixtures,
+    DesktopEvent, FromListener, ListenerTell, NoAnswer, NoWindow, ProcessKey, ProcessRun, fixtures,
 };
 use verbatim_rule_types::{Module, Origin};
 
@@ -32,8 +32,17 @@ fn in_window(event: DesktopEvent, process: ProcessRun) -> ListenerTell {
 
 /// One of an element in no window, which `process` serves.
 fn in_no_window(event: DesktopEvent, process: ProcessRun) -> ListenerTell {
-    let program = named(ProcessKey::Run(process));
-    let of = (NoWindow::InNone, program);
+    windowless(NoWindow::InNone, event, process)
+}
+
+/// One of an element whose window was found and not read, which `process` serves.
+fn in_unread_window(event: DesktopEvent, process: ProcessRun) -> ListenerTell {
+    windowless(NoWindow::Unread(NoAnswer::Gone), event, process)
+}
+
+/// One of an element whose window the listener does not tell, for `why`.
+fn windowless(why: NoWindow, event: DesktopEvent, process: ProcessRun) -> ListenerTell {
+    let of = (why, named(ProcessKey::Run(process)));
     ListenerTell::UiaInNoWindow(fixtures::uia_in_no_window(event, 7, of))
 }
 
@@ -63,18 +72,28 @@ fn by_rules(module: Module, tell: ListenerTell) -> (Did, Vec<String>) {
     (rig.pass(PUMP_MAX_DELAY), rig.decided())
 }
 
-/// The text of a notification is spoken when its program has the focus, in a window or in
-/// none, and not when another has or nothing is focused.
+/// The text of a notification is spoken when its program has the focus, whether its window
+/// was read or not, and not when another has or nothing is focused.
 #[test]
 fn a_notification_is_spoken_while_its_program_has_the_focus() {
     let saved = || said("Saved", NotificationProcessing::All);
-    for of in [in_window, in_no_window] {
+    for of in [in_window, in_unread_window] {
         let mut rig = focused();
         assert_eq!(rig.heard_pumped(of(saved(), APP.run())), ["say Saved"]);
         rig.heard_pumped(of(saved(), another())).nothing();
         let mut unfocused = Rig::listening_with(&[APP]);
         unfocused.heard_pumped(of(saved(), APP.run())).nothing();
     }
+}
+
+/// One of an element in no window is dropped as it arrives, though its program has the focus.
+#[test]
+fn a_notification_in_no_window_is_dropped() {
+    let mut rig = focused();
+    rig.decided();
+    let saved = said("Saved", NotificationProcessing::All);
+    rig.heard_pumped(in_no_window(saved, APP.run())).nothing();
+    assert_eq!(rig.decided(), ["refused Acceptance(InNoWindow)"]);
 }
 
 /// One with no text says nothing and stops nothing, and one of spaces is "blank".
@@ -110,8 +129,8 @@ fn only_a_most_recent_notification_stops_earlier_speech() {
     }
 }
 
-/// One that a rule takes from any source is spoken whichever program has the focus, and
-/// stops earlier speech as any other does.
+/// One that a rule takes from any source is spoken whichever program has the focus, in a
+/// window or in none, and stops earlier speech as any other does.
 #[test]
 fn a_rule_has_another_programs_notification_spoken() {
     let allowing = |activity: &str| {

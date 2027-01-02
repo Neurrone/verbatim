@@ -76,6 +76,9 @@ pub enum WhyNot {
     Never,
     /// Its window had gone when its facts were read.
     WindowGone,
+    /// A notification of an element in no window, which NVDA's callback drops before
+    /// `shouldAcceptEvent` ([`uia_event`](super::event_judging::uia_event)).
+    InNoWindow,
     /// No rule accepted it (rule 14).
     Unrelated,
 }

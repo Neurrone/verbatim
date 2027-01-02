@@ -49,7 +49,7 @@ There is still one queue. Each utterance the reducer holds gains its priority, `
 
 **A notification.** The handler ports `event_UIA_notification`, built but for say-all's case in step 3:
 
-1. It says nothing unless the notification's program is the committed focus's, or a rule's `allow-any-source` takes it.
+1. It says nothing unless the notification's program is the committed focus's, or a rule's `allow-any-source` takes it. One of an element in no window never reaches it without such a rule, since Core drops it as it arrives (`uia_event`, `machinery/commands_and_events/event_judging.rs`).
 2. It says nothing for an empty text.
 3. For the two "most recent" kinds it asks say-all's record whether it reads (`SayAll::reads`, true also while it finishes). If it does, the text is said at `Now`; until this is built, it is as if not. If not, `stop_all_speech` runs and the text is said as ordinary speech.
 4. For every other kind the text is ordinary speech.
