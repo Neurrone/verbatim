@@ -4,7 +4,7 @@ For every builder and reviewer. Your brief and `CLAUDE.md` hold the rest.
 
 - Work in the worktree the brief names, checked first with `git rev-parse --show-toplevel`.
 - Do the work yourself and start no agents.
-- To add or change a property, a state, an event, a command, a message or a setting, read its section of `docs/porting/changes.md` first: it names each file to touch, in order. For how a job speaks, asks, waits or is tested, read the section there that is named for it before searching the callers.
+- Before searching the code for where a thing goes or how it is done, read the section of `docs/porting/changes.md` named for it: the files that each kind of change touches, and how a job speaks, asks, waits and is tested. The brief decides what is built, and the code is right about where it goes: report where the two or the page disagree. A change that makes that page wrong, or finds it wrong, corrects it in the same commit, and a review checks that it did.
 - A brief that cannot work is reported, not improvised around: stop and say what is wrong.
 - Read `target/map/<crate>.txt` for the crates the brief names before searching for where something lives. Find a definition with it or `cargo xtask map <crate>`. Read the lines of a function, not its file.
 - Read a parity entry, or a section of `docs/nvda/` or `docs/design/`, with `python -I tools/entry.py <file> "<name>"`, because these files run to thousands of lines.
