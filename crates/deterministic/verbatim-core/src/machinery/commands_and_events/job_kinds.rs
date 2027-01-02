@@ -32,7 +32,7 @@ pub(crate) struct Facts {
     /// What its job is, which says the pump it asks for ([`JobKind::urgency`]).
     pub(in crate::machinery) job: JobKind,
     /// Which handlers are run for it when it is told.
-    pub(crate) runs: Runs,
+    pub(super) runs: Runs,
 }
 
 /// Which handlers are run for an event of a kind when it is told.
@@ -67,6 +67,12 @@ impl JobKind {
 }
 
 impl Facts {
+    /// Whether the kind is marked as not ported yet.
+    #[cfg(test)]
+    pub(crate) fn is_not_yet(self) -> bool {
+        self.runs == Runs::NoneYet
+    }
+
     /// The row of `kind`.
     #[expect(clippy::match_same_arms, reason = "a table has one row for each kind")]
     pub(crate) const fn of(kind: EventKind) -> Self {

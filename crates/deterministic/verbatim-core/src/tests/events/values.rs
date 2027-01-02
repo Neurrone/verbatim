@@ -270,15 +270,16 @@ fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {
 /// its name has. No rig has a console host, which tells one of them.
 #[test]
 fn a_kind_marked_as_not_ported_runs_none_of_its_names_handlers() {
-    use crate::machinery::commands_and_events::job_kinds::{Facts, Runs};
+    use crate::machinery::commands_and_events::job_kinds::Facts;
     use verbatim_protocol::peer::tell::{EVENT_KINDS, Teller};
     let ran: EntryScript = |cx, _, _| {
         cx.say("ran");
         Box::pin(async { Ok(Verdict::Pass) })
     };
-    let marked = EVENT_KINDS.iter().copied().filter(|kind| {
-        Facts::of(*kind).runs == Runs::NoneYet && kind.entry().teller != Teller::ConsoleHost
-    });
+    let marked = EVENT_KINDS
+        .iter()
+        .copied()
+        .filter(|kind| Facts::of(*kind).is_not_yet() && kind.entry().teller != Teller::ConsoleHost);
     for kind in marked {
         let mut rig = rig(&[ran]);
         let mut did = rig.tell_pumped(kind, 1);

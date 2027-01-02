@@ -214,7 +214,7 @@ mod tests {
     use verbatim_protocol::peer::tell::EVENT_KINDS;
 
     use crate::machinery::commands_and_events::event_names::{Named, nvda_events};
-    use crate::machinery::commands_and_events::job_kinds::{Facts, Runs};
+    use crate::machinery::commands_and_events::job_kinds::Facts;
 
     macro_rules! untaken {
         (
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn a_kind_marked_as_not_ported_has_a_name_with_handlers() {
         for kind in EVENT_KINDS.iter().copied() {
-            if Facts::of(kind).runs == Runs::NoneYet {
+            if Facts::of(kind).is_not_yet() {
                 assert!(!UNTAKEN.contains(&Named::of(kind)), "{kind:?}");
             }
         }
