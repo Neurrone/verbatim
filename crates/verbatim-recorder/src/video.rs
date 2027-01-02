@@ -297,7 +297,8 @@ fn capture(
 }
 
 /// Resets `video_running`, closes ffmpeg's input and waits for its exit,
-/// however long it takes: how the video ended.
+/// however long it takes: how the video ended. An exit that is no success is a failure
+/// though ffmpeg took every frame, since it takes the last ones before it writes them.
 fn close(
     mut encoder: Encoder,
     frames: u64,
@@ -308,11 +309,14 @@ fn close(
         log::warning!(Category::Recording, %error, "video_running could not be reset");
     }
     drop(encoder.input.take());
-    let how = match (encoder.ffmpeg.wait(), failed) {
-        (Ok(_), Some(why)) => VideoEnd::Failed(why),
-        (Ok(_), None) => VideoEnd::Closed,
+    let ended = encoder.ffmpeg.wait().and_then(|status| {
+        let ended = status.success().then_some(());
+        ended.ok_or_else(|| format!("ffmpeg could not finish the video: {status}"))
+    });
+    let how = match (ended, failed) {
+        (Ok(()), None) => VideoEnd::Closed,
+        (Ok(()), Some(why)) | (Err(why), None) => VideoEnd::Failed(why),
         (Err(error), Some(why)) => VideoEnd::Failed(format!("{why}; {error}")),
-        (Err(error), None) => VideoEnd::Failed(error),
     };
     (how, frames)
 }
@@ -399,7 +403,9 @@ fn slot_due(at: u64, slot: u64) -> u64 {
 mod tests {
     use std::fs;
 
+    use verbatim_recording::video::VideoEnd;
     use verbatim_test_temp::TempFolder;
+    use verbatim_win32::signal::Signal;
 
     /// Each second is in the file once it has ended, where a killed encoder
     /// leaves it, however still the screen: a still second is about a
@@ -415,11 +421,28 @@ mod tests {
             super::write_frame(&mut encoder, &frame).unwrap();
         }
         let video = fs::read(folder.join("video-capture.mp4")).unwrap();
-        drop(encoder.input.take());
-        assert!(encoder.ffmpeg.wait().unwrap().success());
+        let (how, _) = super::close(encoder, 1, None, &Signal::new().unwrap());
+        assert_eq!(how, VideoEnd::Closed);
 
         let seconds = video.windows(4).filter(|&name| name == b"moof").count();
         assert!(seconds >= 20, "{seconds} seconds in {} bytes", video.len());
+    }
+
+    /// A video whose frames ffmpeg took and could not write, as on a full disk, failed:
+    /// here another handle holds the whole file locked.
+    #[test]
+    fn a_video_that_ffmpeg_could_not_write_is_not_closed() {
+        let folder = TempFolder::new("recorder-full-disk");
+        let video = fs::File::create(folder.join("video-capture.mp4")).unwrap();
+        video.lock().unwrap();
+        let mut encoder = super::encoder(folder.path(), (16, 16)).unwrap();
+        super::write_frame(&mut encoder, &[40; 16 * 16 * 4]).unwrap();
+        let (how, _) = super::close(encoder, 1, None, &Signal::new().unwrap());
+        let said = fs::read_to_string(folder.join("video-capture.log")).unwrap();
+        assert!(
+            matches!(&how, VideoEnd::Failed(why) if why.contains("exit code")),
+            "{how:?}: {said}"
+        );
     }
 
     /// The slots are 15 a second from the start, the second's fifteenth
