@@ -18,7 +18,7 @@ use verbatim_rule_types::FocusKind;
 use super::last_queued_focus::{FoundBy, Joining, MenuStart, ReadObject, Swapped, SwappedRead};
 use super::reading::ProviderRead;
 use super::record::MOST_ANCESTORS;
-use super::rule_rounds::{FocusRounds, Left, Tried, Unrefused};
+use super::rule_rounds::{FocusRounds, Left, OfFocus, Unrefused};
 use super::with_focus::client;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
@@ -176,13 +176,13 @@ pub(in crate::machinery) async fn candidate(
     if matches!(tests, Tests::MenuStart(_)) && role != Some(Role::Menu) {
         return Candidate::Refused(Refusal::NotMenu);
     }
-    let tried = Tried::msaa(
+    let of = OfFocus::msaa(
         tests.kind(),
         Some(ids.event_ids()),
         Some(window),
         about.program_name(),
     );
-    let mut rounds = FocusRounds::of(cx, rules, tried, &object);
+    let mut rounds = FocusRounds::of(cx, rules, of, &object);
     let inner = match tests {
         Tests::Focus => inner_content(cx, ids, &mut rounds).await,
         Tests::Forced | Tests::MenuStart(_) => Ok(None),
@@ -238,8 +238,8 @@ async fn inner_refused<'a, N: Clone + Into<NodeRef>>(
 ) -> Result<Result<Unrefused<'a, N>, ByRule>, Left> {
     let ids = client(facts.window.handle).event_ids();
     let program = object.window.program.name();
-    let tried = Tried::msaa(FocusKind::Focus, Some(ids), Some(facts), program);
-    FocusRounds::of(cx, rules, tried, object).refused(cx).await
+    let of = OfFocus::msaa(FocusKind::Focus, Some(ids), Some(facts), program);
+    FocusRounds::of(cx, rules, of, object).refused(cx).await
 }
 
 /// What the window with the keyboard focus gives in a control's place.

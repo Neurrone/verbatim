@@ -209,7 +209,7 @@ pub(in crate::machinery) enum Tried {
 
 /// What an event answers a rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::machinery) enum Answered {
+pub(in crate::machinery) enum EventAnswer {
     /// This.
     Told(Told),
     /// Its source sends this, and it could not be read, or there is no window to have it.
@@ -218,7 +218,7 @@ pub(in crate::machinery) enum Answered {
     NotBrought,
 }
 
-impl Answered {
+impl EventAnswer {
     /// What was told, `None` where nothing was.
     pub(in crate::machinery) fn told(self) -> Option<Told> {
         match self {
@@ -320,7 +320,7 @@ impl<'a> RuleEvent<'a> {
     }
 
     /// What it answers `ask`, with nothing read for it.
-    pub(in crate::machinery) fn answer(&self, ask: Ask) -> Answered {
+    pub(in crate::machinery) fn answer(&self, ask: Ask) -> EventAnswer {
         let (window, facts) = match &self.of {
             Of::Msaa { ids, window, .. } => {
                 let window = match window {
@@ -329,7 +329,7 @@ impl<'a> RuleEvent<'a> {
                 };
                 if ask == Ask::Flag(ControlFlag::IsWindowContent) {
                     let is = ids.object == objid::CLIENT && ids.child == CHILDID_SELF;
-                    return Answered::Told(Told::Flag(
+                    return EventAnswer::Told(Told::Flag(
                         ControlFlag::IsWindowContent,
                         Answer::Is(is),
                     ));
@@ -341,8 +341,10 @@ impl<'a> RuleEvent<'a> {
             }
         };
         match self.by.of_window(window, self.program(), ask) {
-            Answered::NotBrought => facts.map_or(Answered::NotBrought, |facts| facts.answer(ask)),
-            answered @ (Answered::Told(_) | Answered::Failed) => answered,
+            EventAnswer::NotBrought => {
+                facts.map_or(EventAnswer::NotBrought, |facts| facts.answer(ask))
+            }
+            answered @ (EventAnswer::Told(_) | EventAnswer::Failed) => answered,
         }
     }
 }
@@ -350,7 +352,7 @@ impl<'a> RuleEvent<'a> {
 impl ElementFacts {
     /// What they answer `ask`. An element with no role or no control type is as one whose
     /// read of it failed.
-    fn answer(&self, ask: Ask) -> Answered {
+    fn answer(&self, ask: Ask) -> EventAnswer {
         let told = match ask {
             Ask::Text(text) => {
                 let read = match text {
@@ -359,7 +361,7 @@ impl ElementFacts {
                     Text::UiaClassName => &self.class_name,
                     Text::Framework => &self.framework,
                     Text::ProviderDescription => &self.provider,
-                    Text::Value | Text::Description => return Answered::NotBrought,
+                    Text::Value | Text::Description => return EventAnswer::NotBrought,
                 };
                 let read = read.as_ref().ok();
                 read.map(|is| Told::Text(text, Answer::Is(is.clone())))
@@ -393,9 +395,9 @@ impl ElementFacts {
             | Ask::Presentation
             | Ask::Attributes
             | Ask::Focus(_)
-            | window_facts! { of_window! {} } => return Answered::NotBrought,
+            | window_facts! { of_window! {} } => return EventAnswer::NotBrought,
         };
-        told.map_or(Answered::Failed, Answered::Told)
+        told.map_or(EventAnswer::Failed, EventAnswer::Told)
     }
 }
 

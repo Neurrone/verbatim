@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{Identity, NodeRef, NotRead};
 use verbatim_rule_types::FocusKind;
 
 use super::last_queued_focus::{Joining, LastQueuedFocus, ReadObject};
-use super::rule_rounds::{FocusRounds, Left, Tried};
+use super::rule_rounds::{FocusRounds, Left, OfFocus};
 use super::subject::is_in_menu;
 use super::{Job, MsaaFocus, RetakenAfter, Thing, Unforced, window_api};
 use crate::features::CandidateRead;
@@ -101,8 +101,8 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
                 identity,
                 read,
             };
-            let tried = msaa_tried(facts.as_deref(), &object);
-            let rounds = FocusRounds::of(&cx, &rules, tried, &object);
+            let of = of_msaa(facts.as_deref(), &object);
+            let rounds = FocusRounds::of(&cx, &rules, of, &object);
             let judged = match rounds.refused(&mut cx).await {
                 Ok(Ok(let_in)) => {
                     MsaaFocus::after_menu(&mut cx, let_in)
@@ -282,16 +282,16 @@ fn not_queued(cx: &mut Cx, why: Decision) {
 /// `object`, read in the window with the focus, whose facts are `facts` if it is a
 /// program's, as the rules on a focus try it: by its own ids, and by those facts only if
 /// it is in that window. `None` for NVDA's plain `Window`, which no event could name.
-fn tried<'a>(
+fn of_focus<'a>(
     facts: Option<&'a WindowFacts>,
     object: &'a Found<CandidateRead>,
-) -> Option<Tried<'a>> {
+) -> Option<OfFocus<'a>> {
     match object.node {
         NodeRef::Uia(_) => {
             let window = facts.filter(|facts| facts.window.handle == object.window.handle);
-            Some(Tried::uia(window, object.window.program.name()))
+            Some(OfFocus::uia(window, object.window.program.name()))
         }
-        NodeRef::Msaa(_) => Some(msaa_tried(facts, object)),
+        NodeRef::Msaa(_) => Some(of_msaa(facts, object)),
         NodeRef::Window(_) => None,
     }
 }
@@ -327,10 +327,10 @@ pub(super) async fn compared<'a>(
     if is_focus(cx, object.identity.as_ref()) {
         return Ok(Compared::Same(object.node.clone()));
     }
-    let Some(tried) = tried(facts, object) else {
+    let Some(of) = of_focus(facts, object) else {
         return Ok(Compared::AnotherWindow);
     };
-    let mut rounds = FocusRounds::of(cx, rules, tried, object);
+    let mut rounds = FocusRounds::of(cx, rules, of, object);
     if let Some(target) = rounds.goes_to(cx).await?
         && is_focus(cx, target.identity.as_ref())
     {
@@ -356,13 +356,13 @@ async fn read_again_judged(
 }
 
 /// The same of an MSAA object.
-fn msaa_tried<'a, N>(
+fn of_msaa<'a, N>(
     facts: Option<&'a WindowFacts>,
     object: &'a Found<CandidateRead, N>,
-) -> Tried<'a> {
+) -> OfFocus<'a> {
     let window = facts.filter(|facts| facts.window.handle == object.window.handle);
     let ids = object.identity.as_ref().and_then(Identity::event_ids);
-    Tried::msaa(FocusKind::Focus, ids, window, object.window.program.name())
+    OfFocus::msaa(FocusKind::Focus, ids, window, object.window.program.name())
 }
 
 /// The object with the focus and the facts of the window with the

@@ -22,7 +22,7 @@ use super::Generation;
 use crate::control_behaviours::behaviours::Is;
 use crate::machinery::commands_and_events::event_data::Silence;
 use crate::machinery::commands_and_events::event_judging::{
-    Answered, Matched, NearWindow, RuleEvent, RuleOn,
+    EventAnswer, Matched, NearWindow, RuleEvent, RuleOn,
 };
 use crate::machinery::reducer::{ByRule, Decision, Defect};
 
@@ -582,10 +582,10 @@ impl Generation {
                                 continue;
                             };
                             match event.answer(ask) {
-                                Answered::Told(told) => table.tell(of, told),
+                                EventAnswer::Told(told) => table.tell(of, told),
                                 // It is unreadable, as what is told of nothing is.
-                                Answered::Failed => {}
-                                Answered::NotBrought => {
+                                EventAnswer::Failed => {}
+                                EventAnswer::NotBrought => {
                                     did.push(Decision::Defect(Defect::NotBrought(ask)));
                                 }
                             }
@@ -643,14 +643,14 @@ impl Generation {
         })
     }
 
-    /// What `window`, which `program` owns, answers `ask`: [`Answered::NotBrought`] for what
+    /// What `window`, which `program` owns, answers `ask`: [`EventAnswer::NotBrought`] for what
     /// is not asked of a window.
     pub(in crate::machinery) fn of_window(
         &self,
         window: NearWindow<'_>,
         program: Option<&ProgramName>,
         ask: Ask,
-    ) -> Answered {
+    ) -> EventAnswer {
         let facts = window.facts();
         let class = |window: &RawWindow| self.class(program, KnownWindow::Read(window));
         let own = || class(&facts?.window.raw);
@@ -661,10 +661,10 @@ impl Generation {
                 let parent = match window {
                     NearWindow::Of(facts) => facts.parent.as_ref(),
                     NearWindow::None => None,
-                    NearWindow::NotFound => return Answered::Failed,
+                    NearWindow::NotFound => return EventAnswer::Failed,
                 };
                 let parent = match parent.map(class) {
-                    Some(None) => return Answered::Failed,
+                    Some(None) => return EventAnswer::Failed,
                     Some(parent) => parent,
                     None => None,
                 };
@@ -687,8 +687,8 @@ impl Generation {
             | Ask::States
             | Ask::Presentation
             | Ask::Attributes
-            | Ask::Focus(_) => return Answered::NotBrought,
+            | Ask::Focus(_) => return EventAnswer::NotBrought,
         };
-        told.map_or(Answered::Failed, Answered::Told)
+        told.map_or(EventAnswer::Failed, EventAnswer::Told)
     }
 }

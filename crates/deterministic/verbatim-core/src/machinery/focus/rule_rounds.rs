@@ -65,7 +65,7 @@ pub(in crate::machinery) use gaining::{in_force, lets_repeat, redirected};
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
 /// menu start, or a UI Automation focus.
 #[derive(Clone, Debug)]
-pub(in crate::machinery) struct Tried<'a> {
+pub(in crate::machinery) struct OfFocus<'a> {
     /// What the rules know of the event, or would have known of the focus Core
     /// read for itself.
     happened: Happened,
@@ -75,7 +75,7 @@ pub(in crate::machinery) struct Tried<'a> {
     program: Option<&'a ProgramName>,
 }
 
-impl<'a> Tried<'a> {
+impl<'a> OfFocus<'a> {
     /// MSAA's event of `kind`, or a focus that Core read as one, on the object of `ids`
     /// if it has any.
     pub(in crate::machinery) fn msaa(
@@ -235,7 +235,7 @@ impl Wanted {
 #[derive(Debug)]
 pub(in crate::machinery) struct FocusRounds<'a, N = NodeRef> {
     rounds: Rounds<'a>,
-    tried: Tried<'a>,
+    of: OfFocus<'a>,
     object: &'a Found<CandidateRead, N>,
 }
 
@@ -269,22 +269,22 @@ struct Held {
 }
 
 impl<'a, N: Clone + Into<NodeRef>> FocusRounds<'a, N> {
-    /// The rules of `by` on `tried`, whose object is `object`, with no request made.
+    /// The rules of `by` on `of`, whose object is `object`, with no request made.
     pub(in crate::machinery) fn of(
         cx: &Cx,
         by: &'a Generation,
-        tried: Tried<'a>,
+        of: OfFocus<'a>,
         object: &'a Found<CandidateRead, N>,
     ) -> Self {
         let node: NodeRef = object.node.clone().into();
         let api = NodeApi::of_held(&node);
         let read = &object.read;
         let brought = Brought::Read {
-            facts: tried.window,
+            facts: of.window,
             raw: read.raw_window().or_empty().cloned(),
         };
         let about = (object.identity.clone(), &object.window, Some(node));
-        let judged = (tried.happened.clone(), tried.program, brought);
+        let judged = (of.happened.clone(), of.program, brought);
         let mut rounds = Rounds::on(cx, by, judged, about);
         rounds.tell([settled::role(read.role()), settled::states(read.states())]);
         if api == NodeApi::Uia {
@@ -295,11 +295,7 @@ impl<'a, N: Clone + Into<NodeRef>> FocusRounds<'a, N> {
                 settled::supports(Pattern::Text, read.text_pattern()),
             ]);
         }
-        Self {
-            rounds,
-            tried,
-            object,
-        }
+        Self { rounds, of, object }
     }
 
     /// The object.
@@ -316,11 +312,11 @@ impl<'a, N: Clone + Into<NodeRef>> FocusRounds<'a, N> {
     where
         'a: 'b,
     {
-        let tried = Tried {
+        let of = OfFocus {
             window: Some(facts),
-            ..self.tried.clone()
+            ..self.of.clone()
         };
-        FocusRounds::of(cx, self.rounds.by, tried, self.object)
+        FocusRounds::of(cx, self.rounds.by, of, self.object)
     }
 
     /// The object where no rule that waited for it refuses it, else the one that does.
