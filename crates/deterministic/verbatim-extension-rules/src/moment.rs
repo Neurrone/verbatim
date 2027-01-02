@@ -5,13 +5,12 @@ use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    Backends, ControlRule, EarlyRefusal, Event, EventRule, FocusEvent, FocusKind, MsaaKnown,
-    Origin, Property, Relative, UiaKnown, WindowRule,
+    ControlRule, EarlyRefusal, Event, EventRule, FocusEvent, FocusKind, MsaaKnown, Origin,
+    Property, Relative, UiaKnown, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
 use crate::early::early_refusal;
-use crate::matcher::is_of;
 use crate::names::{Fact, FactOf};
 use crate::refusal::Report;
 use crate::uses::{Used, Uses};
@@ -182,9 +181,8 @@ fn all_after_focus() -> String {
 /// Every fact that an MSAA event brings of itself, then of its control, as a
 /// refusal lists them after those of the window. Every event rule names the kind.
 fn all_carried_by(event: Event) -> String {
-    let msaa = Ok(Backends::Only(Backend::Msaa));
     let (of_control, of_event): (Vec<_>, Vec<_>) = Fact::all()
-        .filter(|fact| fact.row().is_carried_by(event) && is_of(fact.of(), msaa))
+        .filter(|fact| fact.row().is_carried_by(event))
         .filter(|fact| fact.of() != FactOf::Window && *fact != Fact::Kind)
         .partition(|fact| matches!(fact.of(), FactOf::Control | FactOf::MsaaControl));
     let names = of_event.into_iter().chain(of_control);

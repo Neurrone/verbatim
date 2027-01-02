@@ -30,31 +30,31 @@ impl Only {
 
 impl From<EventFactName> for Row {
     fn from(name: EventFactName) -> Self {
-        let (of, says, only) = match name {
+        let row = |of, says, only| Self {
+            of,
+            uia: (of == FactOf::UiaEvent).then_some(UiaKnown::Event),
+            msaa: (of == FactOf::MsaaEvent).then_some(MsaaKnown::Event),
+            says,
+            only,
+        };
+        match name {
             EventFactName::Property => {
                 let changes = Only {
                     is_one: |kind| !kind.properties().is_empty(),
                     an_event: "a change",
                 };
-                (FactOf::UiaEvent, Says::Nothing, Some(changes))
+                row(FactOf::UiaEvent, Says::Nothing, Some(changes))
             }
             EventFactName::Activity => {
                 let notifications = Only {
                     is_one: |kind| matches!(kind, UiaKind::Notification),
                     an_event: "a notification",
                 };
-                (FactOf::UiaEvent, Says::Where, Some(notifications))
+                row(FactOf::UiaEvent, Says::Where, Some(notifications))
             }
             EventFactName::ObjectId | EventFactName::ChildId => {
-                (FactOf::MsaaEvent, Says::Nothing, None)
+                row(FactOf::MsaaEvent, Says::Nothing, None)
             }
-        };
-        Self {
-            of,
-            uia: Some(UiaKnown::Event),
-            msaa: Some(MsaaKnown::Event),
-            says,
-            only,
         }
     }
 }

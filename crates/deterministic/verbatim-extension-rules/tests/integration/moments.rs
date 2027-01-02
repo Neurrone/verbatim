@@ -1,6 +1,6 @@
 //! When each rule is judged.
 
-use verbatim_extension_rules::{Fact, Judged, Module, Moment, load};
+use verbatim_extension_rules::{Fact, Judged, Module, Moment, Used, load};
 use verbatim_model::Backend;
 use verbatim_rule_types::{Event, FocusKind, MsaaKind, Origin, Rule, UiaKind};
 
@@ -176,6 +176,25 @@ fn every_other_action_has_its_one_moment() {
             Moment::ControlRead(Backend::Msaa)
         ]
     );
+}
+
+/// A fact of the event alone is told by the events that bring it, and by no other, of
+/// the other interface or of its own.
+#[test]
+fn a_fact_of_an_event_is_told_by_the_events_that_bring_it() {
+    let change = Event::Uia(UiaKind::NameChange);
+    let events = [SHOW, NOTIFICATION, SELECTION, change];
+    for (name, bring) in [
+        ("object-id", [SHOW].as_slice()),
+        ("child-id", &[SHOW]),
+        ("property", &[change]),
+        ("activity", &[NOTIFICATION]),
+    ] {
+        let fact = Fact::all().find(|fact| fact.name() == name).unwrap();
+        let tells = |event: &Event| Moment::Turn(*event).always_tells(Used::Fact(fact));
+        let told: Vec<_> = events.into_iter().filter(tells).collect();
+        assert_eq!(told, bring, "{name}");
+    }
 }
 
 #[test]

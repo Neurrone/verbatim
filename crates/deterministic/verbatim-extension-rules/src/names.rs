@@ -34,11 +34,10 @@ pub(crate) enum FactOf {
 pub(crate) struct Row {
     pub(crate) of: FactOf,
     /// When a UI Automation element or its event has it, or `None` for a fact of
-    /// MSAA's controls alone. It is the moment only: a fact of an MSAA event has one
-    /// here too, and `of` tells the interface.
+    /// MSAA's controls or events alone.
     pub(crate) uia: Option<UiaKnown>,
     /// When an MSAA object or its event has it, or `None` for a fact of UI
-    /// Automation's controls alone. It is the moment only, as `uia` is.
+    /// Automation's controls or events alone.
     pub(crate) msaa: Option<MsaaKnown>,
     pub(crate) says: Says,
     /// Which events have it, for one that some of a backend's lack.
@@ -90,10 +89,11 @@ impl Row {
     /// Whether it is known as this event arrives ("What each kind of event
     /// carries" in the design).
     pub(crate) fn is_carried_by(self, event: Event) -> bool {
-        match event {
+        let is_known = match event {
             Event::Msaa(_) => self.msaa == Some(MsaaKnown::Event),
             Event::Uia(_) => self.uia == Some(UiaKnown::Event),
-        }
+        };
+        is_known && self.only.is_none_or(|only| only.has(event))
     }
 
     /// Whether this event itself answers it, so that no read of it can fail. An MSAA
