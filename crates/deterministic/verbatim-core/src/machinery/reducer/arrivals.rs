@@ -426,8 +426,8 @@ impl Shared {
     ) {
         let mut did = Vec::new();
         let judged = event.and_then(|event| {
-            let from = event_judging::uia_event(&event, &rules, background, &mut did)?;
-            Ok(SourceEvent::UiaDesktop(event, from))
+            let taken = event_judging::uia_event(event, &rules, background, &mut did)?;
+            Ok(SourceEvent::UiaDesktop(taken))
         });
         for did in did {
             self.log_of(cause.trace(), did);

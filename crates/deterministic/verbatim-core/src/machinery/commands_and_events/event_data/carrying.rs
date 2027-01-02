@@ -62,9 +62,10 @@ impl SpokenIn {
 impl Notification {
     /// What its tell brought.
     pub(super) fn brought(event: &SourceEvent) -> Option<Self> {
-        let SourceEvent::UiaDesktop(event, from) = event else {
+        let SourceEvent::UiaDesktop(taken) = event else {
             return None;
         };
+        let event = taken.event();
         let DesktopEvent::Notification {
             text,
             kind,
@@ -79,7 +80,7 @@ impl Notification {
             kind: *kind,
             processing: *processing,
             activity: activity.clone(),
-            spoken_in: match from {
+            spoken_in: match taken.from() {
                 TakenFrom::AnySource => SpokenIn::AnyProgram,
                 TakenFrom::ItsKinds => SpokenIn::Program(event.told_in().1),
             },

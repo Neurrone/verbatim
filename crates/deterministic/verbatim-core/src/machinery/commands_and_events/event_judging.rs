@@ -439,6 +439,26 @@ pub(in crate::machinery) struct RuleOn<'a> {
 #[derive(Debug)]
 pub(in crate::machinery) struct Passed<'a>(Option<Tested<'a>>);
 
+/// A UI Automation event of the desktop's that the gate took, with where it may come from.
+/// Made only by [`uia_event`], so that none is taken from any source that no rule matched.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) struct TakenUia {
+    event: UiaDesktopEvent,
+    from: TakenFrom,
+}
+
+impl TakenUia {
+    /// The event.
+    pub(in crate::machinery) const fn event(&self) -> &UiaDesktopEvent {
+        &self.event
+    }
+
+    /// Where it may come from.
+    pub(in crate::machinery) const fn from(&self) -> TakenFrom {
+        self.from
+    }
+}
+
 /// Where an event that the gate took may come from.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum TakenFrom {
@@ -566,13 +586,14 @@ impl Tested<'_> {
 /// listener's callback drops were made before it told. What a rule did to have it taken
 /// joins `did`, and `Err` is why nothing is queued for it.
 pub(in crate::machinery) fn uia_event(
-    event: &UiaDesktopEvent,
+    event: UiaDesktopEvent,
     by: &Generation,
     background: Background,
     did: &mut Vec<Decision>,
-) -> Result<TakenFrom, Decision> {
+) -> Result<TakenUia, Decision> {
     let passed = rules(event.for_rules(by), did)?;
     let named = Named::tested(event.kind());
     passed.accept(named, event.window().facts(), background, did)?;
-    Ok(passed.taken_from())
+    let from = passed.taken_from();
+    Ok(TakenUia { event, from })
 }
