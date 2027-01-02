@@ -171,7 +171,7 @@ No failure ends a job by itself. The wait returns an error, and `?` makes it a `
 
 ## Whether it is still the same control
 
-- **The focus:** keep the `FocusHandle` or `FocusNode` and ask `cx.is(&focus)` after each wait, NVDA's `==` with the focus object. It is true again when the same control is focused again. Ask anew each time and never keep the answer: Core logs a job that acts after a wait on what it read before it.
+- **The focus:** keep the `FocusHandle` or `FocusNode` and ask `cx.is(&focus)` after each wait, NVDA's `==` with the focus object. It is true again when the same control is focused again. Ask anew each time and never keep the answer: in tests and replays, and in them alone, Core logs as a defect a job that acts after a wait on what it read before it.
 - **A place in one focus's ancestry** means nothing in the next: ask `cx.still(&kept)`.
 - **Before speaking** of the focus no check is needed with `cx.say_about`. A plain `cx.say` after a wait has none, which is right wherever NVDA has none.
 - **Two controls,** neither of them the focus: `Identity::same`, never their names or node numbers.
@@ -186,7 +186,7 @@ The test to read is `a_kept_focus_is_the_focus_while_its_control_is_and_still_on
 
 ## What is kept of a control
 
-- **Kept:** the focus, its ancestors, the foreground and the navigator object, in one table (`machinery/tracked_controls.rs`). Each has what was last read, the rules' corrections, what was last said and its node. It goes when the last of those leaves it; its node goes earlier if its reader ends. The read of a change of the focus updates that one property, and a failed read leaves it as it was.
+- **Kept:** the focus, its ancestors, the foreground and the navigator object, in one table (`machinery/tracked_controls.rs`). Each has what was last read, the rules' corrections, what was last said and its node. A foreground that was read apart from the focus has its identity and its window alone. It goes when the last of those leaves it; its node goes earlier if its reader ends. The read of a change of the focus or of an ancestor updates that one property, and the role too for its states, and a failed read leaves each as it was.
 - **Not kept:** any other control that an event is about. It is read for that event, and goes with the job.
 - **A fact of your own about the focus,** kept between events: see "A behaviour of the focus". A `ControlNumber` keeps nothing alive, so a lookup by one can find nothing. Other records are in [the page on state](state.md).
 
