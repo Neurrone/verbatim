@@ -4,7 +4,8 @@
 //! stall for every key on the desktop, and the screen reader flag left alone. Each waits only for the
 //! guardian's and Core's own log lines and process exits, up to a bound.
 //! The programs its manifest declares under `runs` must be built first, as
-//! `cargo xtask ci` and `check` build them.
+//! `cargo xtask ci` and `check` build them; a test that finds one missing or out of
+//! date fails with the command that builds them (`guardian/programs.rs`).
 //! They run with `cargo nextest run`, whose settings (`.config/nextest.toml`) start
 //! half as many at once as `cargo test`; those on the desktop that is shown run
 //! alone.
@@ -49,6 +50,11 @@ mod desktop;
 /// The launch's logs, and the ends that write them.
 #[path = "guardian/logs.rs"]
 mod logs;
+
+/// The programs the tests run, and whether they are up to date.
+#[path = "guardian/programs.rs"]
+mod programs;
+use programs::core;
 
 /// Verbatim copied to a test's own folder.
 #[path = "guardian/copies.rs"]
@@ -155,24 +161,6 @@ const TEMP: &str = env!("CARGO_TARGET_TMPDIR");
 /// The folder beside the guardian that holds each test's logs, which
 /// `.github/workflows/ci.yml` keeps of a failed run.
 const TEST_LOGS: &str = "guardian-test-logs";
-
-/// Core's executable beside the guardian's, with every other program the
-/// guardian's manifest declares that it runs there too.
-fn core() -> PathBuf {
-    let manifest = include_str!("../Cargo.toml");
-    let runs = manifest.lines().find(|line| line.starts_with("runs = "));
-    // The names are what the quotes enclose.
-    let programs = runs.expect("the programs it runs").split('"');
-    for program in programs.skip(1).step_by(2) {
-        let path = Path::new(GUARDIAN).with_file_name(format!("{program}.exe"));
-        assert!(
-            path.is_file(),
-            "no {}: run `cargo build --workspace --tests --bin {program}` first, as `cargo xtask ci` does",
-            path.display()
-        );
-    }
-    Path::new(GUARDIAN).with_file_name("verbatim-core.exe")
-}
 
 /// One test's names: its instance suffix, its control pipe and its dumps'
 /// folder, which is in a folder of its own. It is declared before the test's
