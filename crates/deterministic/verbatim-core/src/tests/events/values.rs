@@ -266,6 +266,32 @@ fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {
     );
 }
 
+/// A kind marked as not ported yet comes to its turn and runs none of the handlers that
+/// its name has. No rig has a console host, which tells one of them.
+#[test]
+fn a_kind_marked_as_not_ported_runs_none_of_its_names_handlers() {
+    use crate::machinery::commands_and_events::job_kinds::{Facts, Runs};
+    use verbatim_protocol::peer::tell::{EVENT_KINDS, Teller};
+    let ran: EntryScript = |cx, _, _| {
+        cx.say("ran");
+        Box::pin(async { Ok(Verdict::Pass) })
+    };
+    let marked = EVENT_KINDS.iter().copied().filter(|kind| {
+        Facts::of(*kind).runs == Runs::NoneYet && kind.entry().teller != Teller::ConsoleHost
+    });
+    for kind in marked {
+        let mut rig = rig(&[ran]);
+        let mut did = rig.tell_pumped(kind, 1);
+        if did == [drain::reads(&[1])] {
+            did = drain::accepts(&mut rig, &[1]);
+        }
+        assert_eq!(did.said(), [""; 0], "{kind:?}");
+        assert_eq!(super::ran(&mut rig), [], "{kind:?}");
+        let told = rig.reducer.core().features.probe.told().len();
+        assert_eq!(told, 1, "{kind:?} came to its turn");
+    }
+}
+
 /// Each kind with values, run as an executed event on a control outside
 /// the focus ancestry, reads the control once and presents what it read, never
 /// said before; the default says nothing of a control that is not the

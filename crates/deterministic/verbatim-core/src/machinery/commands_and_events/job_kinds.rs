@@ -32,7 +32,7 @@ pub(crate) struct Facts {
     /// What its job is, which says the pump it asks for ([`JobKind::urgency`]).
     pub(in crate::machinery) job: JobKind,
     /// Which handlers are run for it when it is told.
-    pub(super) runs: Runs,
+    pub(crate) runs: Runs,
 }
 
 /// Which handlers are run for an event of a kind when it is told.
