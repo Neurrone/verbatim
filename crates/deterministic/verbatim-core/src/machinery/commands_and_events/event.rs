@@ -35,7 +35,7 @@ pub struct Event {
 }
 
 /// An event as its own source told it. Each has private fields, and only its source's intake
-/// makes one.
+/// makes one, but for a hung window, which both a reader and the drain find.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum SourceEvent {
     /// A `WinEvent`, of the object it names.
