@@ -39,7 +39,7 @@ Option B, the reader judges: Core sends a walk with two matchers, one for an una
 
 **Option A: Core judges every object in object navigation and simple review (Dickson, 2026-12-27).** Extension rules correct the control that is judged, and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). A reader judging raw facts would skip or stop at the wrong objects wherever a rule corrects a control: a pane that a rule calls an edit field is content, and the reader would pass it without telling Core. So option B is rejected, and the walks a reader runs return facts for Core to judge.
 
-A walk that passes over controls misses the budget, 10 ms from the key to the speech queued ("The simple tree" below gives its cost). What to try is fetching several candidates in one request, each still judged by Core in order, so that a wrong guess about what to fetch costs calls and never changes what is said. A batch holds up to 16 steps, and one can start from an earlier one's result. A walk of raw siblings (`Siblings::Raw`), for long runs of hidden ones, is a kind already approved ([the typed protocol](typed-protocol.md)) and not built.
+A walk that passes over several panes misses the budget, 10 ms from the key to the speech queued ("The simple tree" below gives its cost). Fetching several candidates in one request would save little of it, by an estimate from recorded requests (Claude, 2027-01-02): most of the time is in the calls into the program, and not in the messages between our processes. A remote program for these walks is not measured yet. A walk of raw siblings (`Siblings::Raw`), for long runs of hidden ones, is a kind already approved ([the typed protocol](typed-protocol.md)) and not built.
 
 ## Decisions
 
@@ -180,13 +180,13 @@ What ends a walk:
 
 As in the full tree, the next key does not end a move: it waits for it.
 
-Cost, in live runs of the scenarios `simple_review_dialog`, `simple_review_explorer` and `simple_review_notepad` with a build that is not optimised, from the key's arrival to the speech sent:
+Cost, as the median of five runs of an optimised build in File Explorer and Notepad, from the key's arrival to the speech sent (a build that is not optimised takes two to three times as long):
 
-- File Explorer Options: from one button to the next, over two windows, 4 requests, 274 to 284 calls and 10 to 13 ms. To the parent page, 6 requests and 22 to 25 ms.
-- File Explorer: from one item to the next, which passes over nothing, 1 request, 110 calls and 7 to 8 ms. From the list to the tabs, over its panes, 17 requests, about 1,160 calls and 59 to 68 ms. From the list to its window, 9 requests and 37 to 42 ms.
-- Notepad: from the text to the tabs, 7 requests and 27 to 38 ms. To its window, 4 requests and 14 to 15 ms.
+- File Explorer: from the list to the tabs, over its panes, 17 requests and 27 ms. From the list to its window, 9 requests and 18 ms.
+- Notepad: from the tabs to the menu bar, 7 requests and 15 ms. From the text to the tabs, 7 requests and 13 ms.
+- Every other move measured passed over less and took at most 10 ms in each run.
 
-So each request costs about 2.5 to 4.5 ms, a quarter to a half of it in the reader's calls.
+NVDA's medians for the four are 21 to 46 ms. About 70 percent of their time is spent in calls into the program.
 
 Nothing of a window's API is kept between candidates, so a window that is undecided is probed once for each.
 
