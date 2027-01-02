@@ -34,8 +34,8 @@ pub fn launch_log_dir(exe_dir: &Path) -> PathBuf {
 /// earlier process with the same pid left one, and removes all but the
 /// newest [`KEPT_LAUNCH_LOGS`] launch directories (by the time a file was
 /// last created in each). Whatever else is in `logs`, a file or a folder
-/// whose name is no pid, is no launch's and stays. An older launch that is still running keeps its
-/// directory whole, from before it opens a file there: the directory's name
+/// whose name is not a pid as a launch writes it, is no launch's and stays.
+/// An older launch that is still running keeps its directory whole, from before it opens a file there: the directory's name
 /// is its pid, so whether it runs is asked of Windows, and a later launch
 /// removes the directory once it has ended.
 ///
@@ -71,10 +71,12 @@ pub fn make_launch_logs(exe_dir: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// The launch whose log directory `path` is, by the pid it is named for;
-/// `None` for a name that is no pid.
+/// `None` for a name that is not a pid as [`launch_log_dir`] writes it, such
+/// as `008`.
 fn launch_of(path: &Path) -> Option<Pid> {
     let name = path.file_name()?.to_str()?;
-    name.parse().ok().and_then(Pid::known)
+    let pid = Pid::known(name.parse().ok()?)?;
+    (pid.to_string() == name).then_some(pid)
 }
 
 /// Whether the launch `pid` has ended: no process has the pid. One that
@@ -245,14 +247,20 @@ mod tests {
     }
 
     /// What is no launch's stays however many launches are newer, and takes
-    /// the place of none: a folder whose name is no pid, and a log copied
-    /// into `logs` itself.
+    /// the place of none: a folder whose name is no pid, or one written as no
+    /// launch writes it, and a log copied into `logs` itself.
     #[test]
     fn what_no_launch_made_stays() {
         let parent = TempFolder::new("launch-logs-others");
         let logs = parent.join("logs");
-        let by_hand = [("kept by hand", 0), ("0", 90)]
-            .map(|(name, minutes)| folder(&logs, name, &["verbatim.log"], minutes));
+        let by_hand = [
+            ("kept by hand", 0),
+            ("0", 90),
+            ("008", 90),
+            ("+8", 90),
+            ("0012348", 90),
+        ]
+        .map(|(name, minutes)| folder(&logs, name, &["verbatim.log"], minutes));
         let copied = logs.join("verbatim.log");
         fs::write(&copied, "a line").unwrap();
         let ended: Vec<PathBuf> = (0..10)
@@ -260,11 +268,9 @@ mod tests {
             .collect();
         make_launch_logs(&parent).unwrap();
         assert!(copied.exists());
-        assert!(
-            by_hand
-                .iter()
-                .all(|folder| folder.join("verbatim.log").exists())
-        );
+        for folder in by_hand {
+            assert!(folder.join("verbatim.log").exists(), "{folder:?}");
+        }
         assert!(ended[..9].iter().all(|folder| folder.exists()));
         assert!(!ended[9].exists());
     }
