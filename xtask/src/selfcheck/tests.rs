@@ -297,6 +297,32 @@ fn a_matches_over_a_type_that_grows_is_a_prompt() {
     assert!(!Pattern::SilentNewCase.exact());
 }
 
+/// A `matches!` split over lines is asked about once, where it begins, if the change
+/// adds any of its lines, and ends at its own closing bracket.
+#[test]
+fn a_split_matches_is_a_prompt_when_any_of_its_lines_is_added() {
+    let source = "let a = matches!(\n\
+            (kind, character),\n\
+            (EventKind::Show, '(') // (never\n\
+                | (EventKind::Hide, _)\n\
+        );\n\
+        let b = EventKind::Show;\n";
+    let corpus = corpus(&[], &[], "");
+    let asked = |added: &[usize], moved: &[usize]| -> Vec<(usize, Pattern)> {
+        let moved = moved.iter().copied().collect();
+        let is_added = |line: usize| added.contains(&line);
+        file_hits("crates/a/src/a.rs", source, &is_added, &moved, &corpus)
+            .into_iter()
+            .map(|hit| (hit.line, hit.pattern))
+            .collect()
+    };
+    let prompt = [(1, Pattern::SilentNewCase)];
+    assert_eq!(asked(&[1, 2, 3, 4, 5, 6], &[]), prompt);
+    assert_eq!(asked(&[4], &[]), prompt);
+    assert_eq!(asked(&[4], &[4]), []);
+    assert_eq!(asked(&[6], &[]), []);
+}
+
 #[test]
 fn an_ignored_test_is_a_prompt_outside_the_matrix() {
     let corpus = corpus(&[], &[], "");

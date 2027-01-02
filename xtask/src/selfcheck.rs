@@ -49,8 +49,8 @@
 //! Only Rust and Markdown files, and `snapshot.txt`, are read for the
 //! patterns of the added lines; another file's comments are not. A moved
 //! line is an added line, so moving a file asks its mover to fix what the
-//! exact patterns find in it. The prompts on a default and on a symbol leave
-//! out a moved line, one the change removes elsewhere but for its
+//! exact patterns find in it. The prompts on a default, on a symbol and on a
+//! `matches!` leave out a moved line, one the change removes elsewhere but for its
 //! indentation, each removed line standing for one added.
 //!
 //! The prompts:
@@ -76,6 +76,10 @@
 //! - A test marked `#[ignore]`, which no run counts as left out, so that a
 //!   failing one so marked passes every check. The real-API matrix's tests are
 //!   all so marked, since a command of their own runs them, and are left out.
+//! - A `matches!` outside tests over a type that later phases add cases to
+//!   (`GROWING` in `xtask/src/selfcheck/rust.rs`), which answers no for a new
+//!   case. It is given once, at the line the `matches!` begins on, when the
+//!   change adds any of its lines, so a case added to an old one counts.
 
 mod change;
 mod prose;
@@ -96,7 +100,7 @@ use crate::waits;
 
 use change::{changed_lines, diff_arguments, merge_markers, read_tracked};
 use prose::{Reads, identifiers, prose_hits};
-use rust::{LineFacts, comment_prose, in_cfg_attr, rust_line, snapshot_line};
+use rust::{LineFacts, comment_prose, in_cfg_attr, rust_line, silent_new_cases, snapshot_line};
 
 /// The builder's checklist, printed at the end of every run: the classes of
 /// fault that reached review repeatedly on 2026-12-18 and that no pattern
@@ -426,16 +430,34 @@ fn file_hits(
     let path = Path::new(file);
     let extension = path.extension().and_then(|extension| extension.to_str());
     let whole_test = waits::is_test_file(path);
+    let asked = |pattern: Pattern, line: usize| {
+        is_added(line) && !(pattern.leaves_out_moved_lines() && moved.contains(&line))
+    };
+    let mut hits = Vec::new();
     let (lines, judge): (String, Box<Judge<'_>>) = match extension {
         Some("rs") => {
             let test_lines = waits::cfg_test_lines(text);
             let prose = comment_prose(text);
             let in_cfg_attr = in_cfg_attr(text);
+            let in_test =
+                move |index: usize| whole_test || test_lines.get(index).copied().unwrap_or(true);
+            let pattern = Pattern::SilentNewCase;
+            for (mut lines, detail) in silent_new_cases(text) {
+                let first = *lines.start();
+                if !in_test(first) && lines.any(|index| asked(pattern, index + 1)) {
+                    hits.push(Hit {
+                        file: file.to_owned(),
+                        line: first + 1,
+                        pattern,
+                        detail,
+                    });
+                }
+            }
             (
                 text.to_owned(),
                 Box::new(move |index, raw| {
                     let facts = LineFacts {
-                        in_test: whole_test || test_lines.get(index).copied().unwrap_or(true),
+                        in_test: in_test(index),
                         prose: prose.get(index).copied().unwrap_or(false),
                         in_cfg_attr: in_cfg_attr.get(index).copied().unwrap_or(false),
                     };
@@ -459,7 +481,6 @@ fn file_hits(
         ),
         _ => return Vec::new(),
     };
-    let mut hits = Vec::new();
     for (index, line_text) in lines.lines().enumerate() {
         let line = index + 1;
         if is_added(line) {
@@ -467,8 +488,8 @@ fn file_hits(
                 judge(index, line_text)
                     .into_iter()
                     .filter(|(pattern, _)| {
-                        !(pattern.leaves_out_moved_lines() && moved.contains(&line)
-                            || *pattern == Pattern::IgnoredTest && file.starts_with(MATRIX))
+                        asked(*pattern, line)
+                            && !(*pattern == Pattern::IgnoredTest && file.starts_with(MATRIX))
                     })
                     .map(|(pattern, detail)| Hit {
                         file: file.to_owned(),

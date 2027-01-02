@@ -1,5 +1,7 @@
 //! The rules on a line of Rust.
 
+use std::ops::RangeInclusive;
+
 use super::prose::{Reads, catch_all_error_arm, prose_hits};
 use super::{Corpus, DEFAULTS, Pattern};
 use crate::{docs, waits};
@@ -61,17 +63,65 @@ fn closing(code: &str) -> usize {
     .unwrap_or(code.len())
 }
 
-/// The type of [`GROWING`] whose cases a `matches!` of `code` names. One whose cases
-/// begin on a later line than its `matches!` is not found.
-fn silent_new_case(code: &str) -> Option<&'static str> {
-    let (_, tested) = code.split_once("matches!(")?;
-    let named = tested[..closing(tested)].split("::").filter_map(|before| {
-        before
-            .rsplit(|character: char| !(character.is_alphanumeric() || character == '_'))
-            .next()
-    });
-    let mut named = named.filter_map(|name| GROWING.into_iter().find(|each| *each == name));
-    named.next()
+/// What the brackets opened by one call or attribute hold.
+struct Bracketed {
+    /// The lines from its name to its closing bracket, by index.
+    lines: RangeInclusive<usize>,
+    /// What is between the brackets, without strings and comments.
+    inside: String,
+}
+
+/// What each `opening` of Rust `text`, a name with its opening bracket, holds, over
+/// as many lines as rustfmt split it into.
+fn bracketed(text: &str, opening: &str) -> Vec<Bracketed> {
+    let code: Vec<String> = text
+        .lines()
+        .map(|raw| {
+            // A bracket or a quotation mark as a character opens and closes nothing.
+            let raw = ["'('", "')'", "'\"'"]
+                .iter()
+                .fold(raw.to_owned(), |raw, character| {
+                    raw.replace(character, "' '")
+                });
+            waits::strip_strings(&waits::strip_comments(&raw))
+        })
+        .collect();
+    let code = code.join("\n");
+    let mut found = Vec::new();
+    let mut line = 0;
+    let mut rest = &code[..];
+    while let Some((before, after)) = rest.split_once(opening) {
+        let (inside, left) = after.split_at(closing(after));
+        let first = line + before.matches('\n').count();
+        line = first + inside.matches('\n').count();
+        found.push(Bracketed {
+            lines: first..=line,
+            inside: inside.to_owned(),
+        });
+        rest = left;
+    }
+    found
+}
+
+/// Each `matches!` of Rust `text` over a type of [`GROWING`]: its lines, by index, and
+/// what the prompt on it says.
+pub(super) fn silent_new_cases(text: &str) -> Vec<(RangeInclusive<usize>, String)> {
+    let growing = |inside: &str| {
+        let mut named = inside.split("::").filter_map(|before| {
+            before
+                .rsplit(|character: char| !(character.is_alphanumeric() || character == '_'))
+                .next()
+        });
+        named.find_map(|name| GROWING.into_iter().find(|each| *each == name))
+    };
+    bracketed(text, "matches!(")
+        .into_iter()
+        .filter_map(|tested| {
+            let growing = growing(&tested.inside)?;
+            let detail = format!("`matches!` over `{growing}`: answer whether a case added later may be answered no with nothing logged; if not, write a full `match`");
+            Some((tested.lines, detail))
+        })
+        .collect()
 }
 
 /// The first call of `code` that may give a default for a missing value.
@@ -116,29 +166,13 @@ fn ignores_a_test(code: &str, in_cfg_attr: bool) -> bool {
 /// For each line of Rust `text`, whether it goes on with a `cfg_attr(` that an earlier
 /// line began, as rustfmt splits a long one.
 pub(super) fn in_cfg_attr(text: &str) -> Vec<bool> {
-    let mut open = 0_usize;
-    text.lines()
-        .map(|raw| {
-            let goes_on = open > 0;
-            let bare = waits::strip_strings(&waits::strip_comments(raw));
-            let rest = if goes_on {
-                Some(&bare[..])
-            } else {
-                bare.find("cfg_attr(").map(|at| &bare[at..])
-            };
-            for character in rest.into_iter().flat_map(str::chars) {
-                match character {
-                    '(' => open += 1,
-                    ')' => open = open.saturating_sub(1),
-                    _ => {}
-                }
-                if open == 0 && character == ')' {
-                    break;
-                }
-            }
-            goes_on
-        })
-        .collect()
+    let mut goes_on = vec![false; text.lines().count()];
+    for attribute in bracketed(text, "cfg_attr(") {
+        for index in attribute.lines.skip(1) {
+            goes_on[index] = true;
+        }
+    }
+    goes_on
 }
 
 /// For each line of Rust `text`, whether its comment is prose: it has a
@@ -180,12 +214,6 @@ pub(super) fn rust_line(raw: &str, facts: LineFacts, corpus: &Corpus) -> Vec<(Pa
                 "`{}`: answer whether the value can be missing from another process, the system, a file or the user",
                 call.trim_matches(['.', '('])
             ),
-        ));
-    }
-    if !in_test && let Some(growing) = silent_new_case(&bare) {
-        hits.push((
-            Pattern::SilentNewCase,
-            format!("`matches!` over `{growing}`: answer whether a case added later may be answered no with nothing logged; if not, write a full `match`"),
         ));
     }
     if let Some(marker) = unsafe_send_sync(&bare) {
