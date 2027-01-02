@@ -37,18 +37,22 @@
 //! (`xtask/src/map.rs`), which the builder agent reads before searching.
 //!
 //! At its end it names what it did not check: the tests that did not run, as
-//! those that read a recording still awaited (`xtask/src/not_run.rs`); the
-//! changed files that no step builds or tests ([`not_built`]); and, as its last
-//! line, the files that are not committed ([`uncommitted`]).
+//! those that read a recording still awaited (`xtask/src/not_run.rs`); each
+//! package whose every test is skipped, as the API matrix's are, with what runs
+//! them ([`skipped`]); how many packages' tests are left to GitHub; the
+//! changed files that no step builds or tests ([`reach::not_built`]); and, as its
+//! last line, the files that are not committed ([`uncommitted`]).
 //!
 //! `cargo xtask check --commit <commit>` prints the plan for the files
 //! that one commit changed, read against the working tree, and runs
 //! nothing.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Instant;
+
+use serde_json::Value;
 
 use crate::ci::{
     SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
@@ -57,7 +61,7 @@ use crate::ci::{
 };
 use crate::parts::{Part, replay_step};
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
-use crate::tiers;
+use crate::{test_features, tiers};
 
 /// The commit a change is measured from, unless `--base` names another.
 const BASE: &str = "origin/main";
@@ -107,9 +111,42 @@ pub fn run(rest: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let ended = plan_and_run(root, &change, &changed);
-    if let Some(files) = not_built(&changed) {
-        println!("xtask check: changed, but not built or tested here: {files}");
+    let only_plan = matches!(change, Change::Commit(_));
+    let started = Instant::now();
+    if !only_plan {
+        match crate::map::write_maps(root) {
+            Ok(written) => println!(
+                "xtask check: wrote target/map/<crate>.txt for {} crates",
+                written.len()
+            ),
+            Err(error) => {
+                eprintln!("xtask check: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let planned = match planned(root, &change, &changed) {
+        Ok(planned) => planned,
+        Err(error) => {
+            eprintln!("xtask check: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let ended = run_plan(root, &planned, only_plan, started);
+    if !only_plan {
+        match skipped(root, &planned.tested(&changed)) {
+            Ok(packages) => {
+                for package in packages {
+                    println!("xtask check: {}", skipped_whole(&package, CI));
+                }
+            }
+            Err(error) => {
+                println!("xtask check: which packages had every test skipped is unknown: {error}");
+            }
+        }
+    }
+    for line in planned.left_out() {
+        println!("xtask check: {line}");
     }
     if matches!(change, Change::Branch(_)) {
         match uncommitted(root) {
@@ -127,24 +164,64 @@ pub fn run(rest: &[String]) -> ExitCode {
     ended
 }
 
-/// The files among `changed` that no step of `check` or `ci` builds or tests, on
-/// one line: the scripts, those among the documents too, and the code of the
-/// `uia-facts` workspace, with what builds it. A package that only holds or
-/// names one is tested as its reader, which runs nothing of it.
-fn not_built(changed: &[String]) -> Option<String> {
-    let (mut facts, mut scripts): (Vec<String>, Vec<String>) = changed
+/// What `check` knows of a change before it runs anything.
+struct Planned {
+    metadata: Value,
+    workspace: Workspace,
+    plan: Plan,
+    /// The changed files that no step builds or tests ([`reach::not_built`]).
+    not_built: Vec<String>,
+}
+
+impl Planned {
+    /// The packages whose tests the change asks for: those the plan reaches, or that
+    /// hold a file of `changed` where everything runs.
+    fn tested(&self, changed: &[String]) -> BTreeSet<String> {
+        match &self.plan {
+            Plan::Reached(reach) => reach.tested.clone(),
+            Plan::Whole { .. } => changed
+                .iter()
+                .filter_map(|file| self.workspace.package_of(file))
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    /// A line for each kind of thing that the plan leaves out: the tests of packages
+    /// that only use a changed one, and the files that no step builds or tests.
+    fn left_out(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Plan::Reached(reach) = &self.plan {
+            let changed = reach.changed.keys().cloned().collect();
+            let users = self.workspace.users_of(&changed);
+            let count = users
+                .difference(&reach.tested)
+                .filter(|user| *user != test_features::PACKAGE)
+                .count();
+            if count > 0 {
+                let packages = if count == 1 { "package" } else { "packages" };
+                lines.push(format!(
+                    "left to GitHub: the tests of {count} {packages} that only use a changed one"
+                ));
+            }
+        }
+        if let Some(files) = not_built(&self.not_built) {
+            lines.push(format!("changed, but not built or tested here: {files}"));
+        }
+        lines
+    }
+}
+
+/// `files`, which no step builds or tests, on one line, none for none: the code of the
+/// `uia-facts` workspace last, with what builds it.
+fn not_built(files: &[String]) -> Option<String> {
+    let (facts, others): (Vec<String>, Vec<String>) = files
         .iter()
         .cloned()
         .partition(|file| file.starts_with("uia-facts/"));
-    let script = |file: &String| {
-        let extension = Path::new(file).extension();
-        extension.is_some_and(|extension| extension == "py" || extension == "ps1")
-    };
-    facts.retain(|file| !reach::is_document(file));
-    scripts.retain(script);
     let mut parts = Vec::new();
-    if !scripts.is_empty() {
-        parts.push(shortened(&scripts));
+    if !others.is_empty() {
+        parts.push(shortened(&others));
     }
     if !facts.is_empty() {
         parts.push(format!(
@@ -153,6 +230,69 @@ fn not_built(changed: &[String]) -> Option<String> {
         ));
     }
     (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// GitHub's jobs, whose commands say what runs the tests that `check` and `ci` skip.
+const CI: &str = include_str!("../../.github/workflows/ci.yml");
+
+/// The packages among `packages` with tests that a plain run skips every one of, as
+/// it does those marked `#[ignore]`, by nextest's own list in the workspace at `root`.
+fn skipped(root: &Path, packages: &BTreeSet<String>) -> Result<Vec<String>, String> {
+    if packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    let listed = Command::new(env!("CARGO"))
+        .args(["nextest", "list", "--message-format", "json"])
+        .args(selection(packages))
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("could not run cargo nextest list: {error}"))?;
+    if !listed.status.success() {
+        return Err(format!("cargo nextest list: {}", listed.status));
+    }
+    let list = serde_json::from_slice(&listed.stdout)
+        .map_err(|error| format!("cargo nextest list printed no JSON: {error}"))?;
+    all_skipped(&list)
+}
+
+/// The same from nextest's `list`, in order.
+fn all_skipped(list: &Value) -> Result<Vec<String>, String> {
+    let suites = list["rust-suites"]
+        .as_object()
+        .ok_or("nextest's list has no suites")?;
+    // Whether any test of each package with one runs.
+    let mut runs: BTreeMap<&str, bool> = BTreeMap::new();
+    for suite in suites.values() {
+        let package = suite["package-name"]
+            .as_str()
+            .ok_or("a suite of nextest's list names no package")?;
+        let tests = suite["testcases"]
+            .as_object()
+            .ok_or("a suite of nextest's list has no tests")?;
+        for test in tests.values() {
+            *runs.entry(package).or_default() |= test["filter-match"]["status"] == "matches";
+        }
+    }
+    let skipped = runs.into_iter().filter(|(_, any)| !any);
+    Ok(skipped.map(|(package, _)| package.to_owned()).collect())
+}
+
+/// The line for `package`, whose every test was skipped, with the command of the
+/// workflow `ci` that runs them, or else the plain one.
+fn skipped_whole(package: &str, ci: &str) -> String {
+    let arguments = |line: &str| line.split_whitespace().map(str::to_owned).collect();
+    let on_github = ci.lines().find_map(|line| {
+        let words: Vec<String> = arguments(line.trim().strip_prefix("run: cargo nextest run ")?);
+        let named = words.windows(2).any(|pair| pair == ["-p", package]);
+        (named && words.iter().any(|word| word == "--run-ignored")).then(|| words.join(" "))
+    });
+    let (arguments, where_else) = on_github.map_or_else(
+        || (format!("-p {package} --run-ignored only"), ""),
+        |words| (words, ", as GitHub does"),
+    );
+    format!(
+        "no test of {package} ran, as all are skipped: `cargo nextest run {arguments}` runs them{where_else}"
+    )
 }
 
 /// The files with changes that no commit holds, which the check tests and a
@@ -172,48 +312,41 @@ pub(crate) fn shortened(files: &[String]) -> String {
     }
 }
 
-/// Plans for `change`, whose files are `changed`, in the workspace at `root`,
-/// and runs the plan, or only prints one commit's.
-fn plan_and_run(root: &Path, change: &Change<'_>, changed: &[String]) -> ExitCode {
-    let only_plan = matches!(change, Change::Commit(_));
-    let started = Instant::now();
-    if !only_plan {
-        match crate::map::write_maps(root) {
-            Ok(written) => println!(
-                "xtask check: wrote target/map/<crate>.txt for {} crates",
-                written.len()
-            ),
-            Err(error) => {
-                eprintln!("xtask check: {error}");
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-    let metadata = match tiers::metadata(root) {
-        Ok(metadata) => metadata,
-        Err(error) => {
-            eprintln!("xtask check: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let planned = Workspace::from_metadata(&metadata).and_then(|workspace| {
-        let tracked = git(root, &["ls-files", "-z"])?;
-        let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-        let known = reach::with_folders(
-            tracked
-                .split('\0')
-                .chain(untracked.split('\0'))
-                .chain(changed.iter().map(String::as_str))
-                .filter(|file| !file.is_empty()),
-        );
-        let reads = reach::reads(&workspace, &reach::sources(root, &workspace)?, &known);
-        let settled = settled(root, change, &workspace, changed)?;
-        let plan = reach::plan(&workspace, &reads, changed, &settled);
-        Ok((plan, workspace))
-    });
-    let (reach, workspace) = match planned {
-        Ok((Plan::Reached(reach), workspace)) => (reach, workspace),
-        Ok((Plan::Whole { because }, ..)) => {
+/// Plans for `change`, whose files are `changed`, in the workspace at `root`.
+fn planned(root: &Path, change: &Change<'_>, changed: &[String]) -> Result<Planned, String> {
+    let metadata = tiers::metadata(root)?;
+    let workspace = Workspace::from_metadata(&metadata)?;
+    let tracked = git(root, &["ls-files", "-z"])?;
+    let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let known = reach::with_folders(
+        tracked
+            .split('\0')
+            .chain(untracked.split('\0'))
+            .chain(changed.iter().map(String::as_str))
+            .filter(|file| !file.is_empty()),
+    );
+    let reads = reach::reads(&workspace, &reach::sources(root, &workspace)?, &known);
+    let settled = settled(root, change, &workspace, changed)?;
+    Ok(Planned {
+        plan: reach::plan(&workspace, &reads, changed, &settled),
+        not_built: reach::not_built(&workspace, &reads, changed),
+        metadata,
+        workspace,
+    })
+}
+
+/// Runs the plan of `planned` in the workspace at `root`, or only prints it, for a
+/// check that `started` then.
+fn run_plan(root: &Path, planned: &Planned, only_plan: bool, started: Instant) -> ExitCode {
+    let Planned {
+        metadata,
+        workspace,
+        plan,
+        not_built,
+    } = planned;
+    let reach = match plan {
+        Plan::Reached(reach) => reach,
+        Plan::Whole { because } => {
             for why in because {
                 match why {
                     Whole::Setting(file) => {
@@ -228,15 +361,11 @@ fn plan_and_run(root: &Path, change: &Change<'_>, changed: &[String]) -> ExitCod
             if only_plan {
                 return ExitCode::SUCCESS;
             }
-            return ci_after_metadata(root, Ok(&metadata), &Part::ALL);
-        }
-        Err(error) => {
-            eprintln!("xtask check: {error}");
-            return ExitCode::FAILURE;
+            return ci_after_metadata(root, Ok(metadata), &Part::ALL);
         }
     };
-    print_reach(&reach);
-    let steps = steps(&reach, &workspace);
+    print_reach(reach, not_built);
+    let steps = steps(reach, workspace);
     if only_plan {
         println!("xtask check: the repository checks, then:");
         for (name, cargo_args) in &steps {
@@ -249,7 +378,7 @@ fn plan_and_run(root: &Path, change: &Change<'_>, changed: &[String]) -> ExitCod
         eprintln!("xtask check: the list of the tests that did not run: {error}");
         return ExitCode::FAILURE;
     }
-    let mut failed = repository_checks("check", root, Ok(&metadata));
+    let mut failed = repository_checks("check", root, Ok(metadata));
     failed.extend(run_steps("check", &logs_folder(root), &steps, cargo));
     let not_run = crate::not_run::finish("check");
     let took = started.elapsed().as_secs_f64();
@@ -266,18 +395,24 @@ fn plan_and_run(root: &Path, change: &Change<'_>, changed: &[String]) -> ExitCod
 }
 
 /// Prints the packages holding a changed file, those reading one, the
-/// changed documents, the settled build settings, and the tested packages.
-fn print_reach(reach: &Reach) {
+/// changed documents but those `not_built`, the settled build settings, and the
+/// tested packages.
+fn print_reach(reach: &Reach, not_built: &[String]) {
     for (package, files) in &reach.changed {
         println!("xtask check: changed in {package}: {}", files.join(", "));
     }
     for (package, files) in &reach.readers {
         println!("xtask check: read by {package}: {}", files.join(", "));
     }
-    if !reach.documents.is_empty() {
+    let documents = reach.documents.iter();
+    let documents: Vec<&str> = documents
+        .filter(|file| !not_built.contains(file))
+        .map(String::as_str)
+        .collect();
+    if !documents.is_empty() {
         println!(
             "xtask check: documents, checked by the repository checks: {}",
-            reach.documents.join(", ")
+            documents.join(", ")
         );
     }
     if !reach.settled.is_empty() {
@@ -482,7 +617,6 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
 mod tests {
     use super::*;
     use crate::git_tests::GitRepository;
-    use std::collections::BTreeMap;
 
     /// The steps for a change to `tested`, in a workspace of a library
     /// each, whose guardian runs Core's program and the recorder's.
@@ -602,24 +736,87 @@ mod tests {
         );
     }
 
-    /// A changed script, and a file of `uia-facts` that is no document, are
-    /// named as not built, on one line; no other file is.
+    /// The files that no step builds are on one line, those of `uia-facts` last with
+    /// what builds them; the packages left to GitHub are counted on a line before it,
+    /// without those tested as readers, and neither line is there for none.
     #[test]
     fn a_changed_file_that_no_step_builds_is_named() {
-        let named = |files: &[&str]| {
-            let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
-            not_built(&files)
+        let text = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
         };
-        let built = ["crates/a/src/lib.rs", "uia-facts/readme.md", "docs/a.md"];
-        assert_eq!(named(&built), None);
-        let facts =
+        let lines = |changed: &str, not_built: &[&str]| {
+            let uses = |user: &str| (user.to_owned(), text(&["model"]).into_iter().collect());
+            let reach = Reach {
+                changed: BTreeMap::from([(changed.to_owned(), Vec::new())]),
+                tested: text(&[changed, "a-reader"]).into_iter().collect(),
+                ..Reach::default()
+            };
+            let planned = Planned {
+                metadata: Value::Null,
+                workspace: Workspace {
+                    uses: ["core", "app", "a-reader", test_features::PACKAGE]
+                        .map(uses)
+                        .into(),
+                    ..Workspace::default()
+                },
+                plan: Plan::Reached(reach),
+                not_built: text(not_built),
+            };
+            planned.left_out()
+        };
+        assert_eq!(lines("leaf", &[]), [""; 0]);
+        let users = "left to GitHub: the tests of 2 packages that only use a changed one";
+        assert_eq!(lines("model", &[]), [users]);
+        let facts = ["uia-facts/a-fact/src/main.rs", "uia-facts/build.ps1"];
+        let named = "changed, but not built or tested here:";
+        let built =
             "uia-facts/a-fact/src/main.rs, uia-facts/build.ps1, which uia-facts/build.ps1 builds";
-        let changed = ["uia-facts/a-fact/src/main.rs", "uia-facts/build.ps1"];
-        assert_eq!(named(&changed), Some(facts.to_owned()));
-        let scripts = ["docs/list.py", "vm/scripts/park.ps1"];
+        assert_eq!(lines("leaf", &facts), [format!("{named} {built}")]);
         assert_eq!(
-            named(&[&built[..], &scripts, &changed].concat()),
-            Some(format!("docs/list.py, vm/scripts/park.ps1; {facts}"))
+            lines(
+                "model",
+                &[&["docs/list.py"][..], &facts, &["tools/a"]].concat()
+            ),
+            [
+                users.to_owned(),
+                format!("{named} docs/list.py, tools/a; {built}")
+            ]
+        );
+    }
+
+    /// A package is named when it has tests and none of them runs, in any of its
+    /// programs, and its line has the command that GitHub runs them with, if one does.
+    #[test]
+    fn a_package_whose_every_test_is_skipped_is_named_with_what_runs_them() {
+        let suite = |package: &str, tests: &[&str]| {
+            let tests = tests.iter().enumerate().map(|(number, status)| {
+                let found = serde_json::json!({"filter-match": {"status": status}});
+                (number.to_string(), found)
+            });
+            let tests: serde_json::Map<String, Value> = tests.collect();
+            serde_json::json!({"package-name": package, "testcases": tests})
+        };
+        let list = serde_json::json!({"rust-suites": {
+            "live": suite("live", &["mismatch", "mismatch"]),
+            "live::more": suite("live", &["mismatch"]),
+            "part": suite("part", &["mismatch"]),
+            "part::other": suite("part", &["mismatch", "matches"]),
+            "none": suite("none", &[]),
+        }});
+        assert_eq!(all_skipped(&list), Ok(vec!["live".to_owned()]));
+        assert!(all_skipped(&Value::Null).is_err());
+
+        let ci = "  cargo nextest run -p live --no-run\n  run: cargo nextest run -p livelier --run-ignored only\n  run: cargo nextest run --profile p -p live --run-ignored only\n";
+        let line = |runs: &str| format!("no test of live ran, as all are skipped: {runs}");
+        assert_eq!(
+            skipped_whole("live", ci),
+            line(
+                "`cargo nextest run --profile p -p live --run-ignored only` runs them, as GitHub does"
+            )
+        );
+        assert_eq!(
+            skipped_whole("live", ""),
+            line("`cargo nextest run -p live --run-ignored only` runs them")
         );
     }
 

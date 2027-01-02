@@ -25,6 +25,9 @@ pub struct Workspace {
     /// The members that [`REPLAY`]'s program is built from, itself among
     /// them, by normal and build edges.
     pub replayed: BTreeSet<String>,
+    /// The members that each member's tests use: those that it, what its tests
+    /// depend on, and the programs it runs are built from.
+    pub uses: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Workspace {
@@ -115,6 +118,7 @@ impl Workspace {
                 );
             }
         }
+        let none = BTreeSet::new();
         let members = || graph.packages.iter().filter(|(_, (_, member))| *member);
         let (replay, _) = members()
             .find(|(_, (name, _))| name == REPLAY)
@@ -124,7 +128,30 @@ impl Workspace {
             .filter(|(id, _)| *id == replay || below.contains_key(*id))
             .map(|(_, (name, _))| name.clone())
             .collect();
+        workspace.uses = members()
+            .map(|(id, (name, _))| {
+                let owners = workspace.packages_of(workspace.runs.get(name).unwrap_or(&none));
+                let run = members().filter(|(_, (owner, _))| owners.contains(owner));
+                let tests = graph.dev_edges.get(id).into_iter().flatten();
+                let mut ids: BTreeSet<&String> = run.map(|(id, _)| id).chain(tests).collect();
+                let below = ids.iter().copied().chain([id]);
+                let below: Vec<_> = below.map(|from| graph.reached(from)).collect();
+                ids.extend(below.iter().flat_map(BTreeMap::keys));
+                let used = members().filter(|(id, _)| ids.contains(id));
+                let used = used.map(|(_, (name, _))| name.clone()).collect();
+                (name.clone(), used)
+            })
+            .collect();
         Ok(workspace)
+    }
+
+    /// The members whose tests use one of `packages`, those among them aside.
+    pub fn users_of(&self, packages: &BTreeSet<String>) -> BTreeSet<String> {
+        let users = self
+            .uses
+            .iter()
+            .filter(|(user, used)| !packages.contains(*user) && !used.is_disjoint(packages));
+        users.map(|(user, _)| user.clone()).collect()
     }
 
     /// Every program that a member of `packages` declares that its code
@@ -187,7 +214,7 @@ fn slashes(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::Workspace;
+    use super::{REPLAY, Workspace};
     use crate::reach::tests::{set, workspace};
 
     /// A crate with a program is a product's, one in no tier yet among them; a tool's
@@ -205,6 +232,20 @@ mod tests {
             ..Workspace::default()
         };
         assert_eq!(workspace.products(), set(&["new", "verbatim-core"]));
+    }
+
+    /// A member's tests use what it is built from at any depth, what only they
+    /// depend on, and the programs they run.
+    #[test]
+    fn a_package_has_the_users_that_build_test_with_or_run_it() {
+        let users = |package: &str| workspace().users_of(&set(&[package]));
+        assert_eq!(
+            users("model"),
+            set(&["core", "app", "tool", "xtask", REPLAY])
+        );
+        assert_eq!(users("leaf"), set(&[REPLAY]));
+        assert_eq!(users("mock"), set(&["matrix"]));
+        assert_eq!(users("app"), set(&[]));
     }
 
     /// A file belongs to the member whose folder holds it, not to one whose

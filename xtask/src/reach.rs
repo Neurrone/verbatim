@@ -113,10 +113,15 @@ const REPOSITORY_CHECKS: [&str; 2] = ["xtask", "verbatim-matrix-scan"];
 /// Whether `file`, from the workspace root, is a document: a Markdown file
 /// anywhere, or any file in one of [`DOCUMENTS`].
 pub fn is_document(file: &str) -> bool {
-    Path::new(file)
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
-        || in_documents(file)
+    has_extension(file, &["md"]) || in_documents(file)
+}
+
+/// Whether `file` ends with one of `extensions`, in any letter case.
+fn has_extension(file: &str, extensions: &[&str]) -> bool {
+    let extension = Path::new(file).extension().unwrap_or_default();
+    extensions
+        .iter()
+        .any(|known| extension.eq_ignore_ascii_case(known))
 }
 
 /// Whether `path`, from the workspace root, is one of [`DOCUMENTS`] or in one.
@@ -173,6 +178,49 @@ pub struct Reach {
 /// package.
 pub type Read = (String, String);
 
+/// Whether the package of `read` reads `file` by it: it names the file, or a folder
+/// that makes it a reader of what it holds (the module's docs).
+fn is_read_by(workspace: &Workspace, file: &str, (path, reader): &Read) -> bool {
+    let through_a_folder = if is_document(file) {
+        in_documents(path) && !REPOSITORY_CHECKS.contains(&reader.as_str())
+    } else {
+        workspace.package_of(file).is_none() || !workspace.holds_members(path)
+    };
+    file == path || through_a_folder && is_at_or_under(file, path)
+}
+
+/// Whether `file` is one of [`WHOLE_RUN`].
+fn is_setting(file: &str) -> bool {
+    WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
+        Some(dir) => is_at_or_under(file, dir),
+        None => file == *entry,
+    })
+}
+
+/// The languages, by their files' extensions, whose programs no step runs, so that
+/// a package that holds or reads one tests its text at most.
+const SCRIPTS: &[&str] = &["py", "ps1", "psm1", "psd1", "sh", "cmd", "bat"];
+
+/// The files among `changed` that no step of `check` or `ci` builds or tests: all but
+/// Markdown, which the repository checks read, the workspace's build settings, and
+/// what a package holds or reads. The repository checks' packages read what they
+/// name themselves, and not what they only walk to. A script is always among them.
+pub fn not_built(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Vec<String> {
+    let built = |file: &str| {
+        let read = |read: &Read| {
+            is_read_by(workspace, file, read)
+                && (file == read.0 || !REPOSITORY_CHECKS.contains(&read.1.as_str()))
+        };
+        has_extension(file, &["md"])
+            || is_setting(file)
+            || !has_extension(file, SCRIPTS)
+                && (!in_documents(file) && workspace.package_of(file).is_some()
+                    || reads.iter().any(read))
+    };
+    let files = changed.iter().filter(|file| !built(file));
+    files.cloned().collect()
+}
+
 /// The plan for `changed`, paths from the workspace root with `/` between
 /// their parts, given the files and folders each package reads, `reads`,
 /// and the manifests and lock file among `changed` that
@@ -190,11 +238,7 @@ pub fn plan(
         // shares the third-party dependency they turn on, through cargo's
         // feature unification, which no edge shows.
         let manifest = file == "Cargo.toml" || file.ends_with("/Cargo.toml");
-        let setting = manifest
-            || WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
-                Some(dir) => is_at_or_under(file, dir),
-                None => file.as_str() == *entry,
-            });
+        let setting = manifest || is_setting(file);
         if setting && !settled.contains(file) {
             because.push(Whole::Setting(file.clone()));
             continue;
@@ -209,14 +253,9 @@ pub fn plan(
                 .push(file.clone());
         }
         let mut read = false;
-        for (path, reader) in reads {
-            let through_a_folder = if document {
-                in_documents(path) && !REPOSITORY_CHECKS.contains(&reader.as_str())
-            } else {
-                holder.is_none() || !workspace.holds_members(path)
-            };
-            let names = file == path || through_a_folder && is_at_or_under(file, path);
-            if names {
+        for by in reads {
+            let (_, reader) = by;
+            if is_read_by(workspace, file, by) {
                 read = true;
                 if holder != Some(reader.as_str()) {
                     let files = reach.readers.entry(reader.clone()).or_default();
@@ -262,7 +301,7 @@ mod tests {
     use super::*;
 
     /// A small workspace's metadata: `model`; `core` on it; `app` on
-    /// `core`, with a program; `tool` with a development edge to `model`;
+    /// `core`, with a program; `tool` with a development edge to `core`;
     /// `leaf` and `gen` on nothing; `mock`, a program alone; `matrix`,
     /// which runs `mock` and depends on nothing; `xtask`, in the root's
     /// `xtask` folder, a program on `model`; the replay program on `core`,
@@ -312,7 +351,7 @@ mod tests {
                 {"id": id("model"), "deps": [{"pkg": "registry#serde@1", "dep_kinds": [{"kind": null}]}]},
                 {"id": id("core"), "deps": [dep("model", None)]},
                 {"id": id("app"), "deps": [dep("core", None)]},
-                {"id": id("tool"), "deps": [dep("model", Some("dev"))]},
+                {"id": id("tool"), "deps": [dep("core", Some("dev"))]},
                 {"id": id("leaf"), "deps": []},
                 {"id": id("gen"), "deps": []},
                 {"id": id("mock"), "deps": []},
@@ -433,6 +472,45 @@ mod tests {
                 ..Reach::default()
             }
         );
+    }
+
+    /// What no step builds or tests is every file that is no Markdown, no build setting
+    /// and in no package, unless a package reads it: not one whose code is the
+    /// repository checks, for a folder that it walks. A script is, wherever it lies.
+    #[test]
+    fn a_file_that_no_step_builds_or_tests_is_told_from_one_that_is_read() {
+        let read = |path: &str, reader: &str| (path.to_owned(), reader.to_owned());
+        let reads = [
+            read("tools", "xtask"),
+            read("crates", "xtask"),
+            read("LICENSE", "xtask"),
+            read("docs", "verbatim-matrix-scan"),
+            read("docs/rules", "leaf"),
+            read("sounds", "leaf"),
+        ];
+        let built = [
+            ".config/nextest.toml",
+            "Cargo.lock",
+            "LICENSE",
+            "crates/leaf/Cargo.toml",
+            "crates/leaf/src/window.cpp",
+            "docs/rules/a.rules.toml",
+            "experiments/a-study/readme.md",
+            "sounds/a.wav",
+            "xtask/baseline.txt",
+        ];
+        let not_built = [
+            ".github/workflows/pages.yml",
+            "crates/leaf/capture.py",
+            "docs/list.tsv",
+            "docs/rules/list.py",
+            "experiments/a-study/main.rs",
+            "experiments/a-study/runs/log.txt",
+            "tools/entry",
+            "uia-facts/Cargo.toml",
+        ];
+        let changed = files(&[&built[..], &not_built].concat());
+        assert_eq!(super::not_built(&workspace(), &reads, &changed), not_built);
     }
 
     /// A hub's change tests the hub alone, not what depends on it, nor
