@@ -15,6 +15,7 @@
 //! types themselves cannot represent a null interface pointer safely.
 
 mod handler;
+mod pattern_properties;
 mod props;
 mod table;
 
@@ -24,18 +25,16 @@ use windows::Win32::UI::Accessibility::{
     IRawElementProviderFragment, IRawElementProviderSimple, NotificationKind_ItemAdded,
     NotificationProcessing_All, UIA_ActiveTextPositionChangedEventId,
     UIA_AutomationFocusChangedEventId, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
-    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_DragIsGrabbedPropertyId,
-    UIA_DropTargetDropTargetEffectsPropertyId, UIA_EVENT_ID, UIA_EditControlTypeId,
+    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EVENT_ID, UIA_EditControlTypeId,
     UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
-    UIA_LegacyIAccessibleDefaultActionPropertyId, UIA_ListControlTypeId, UIA_ListItemControlTypeId,
-    UIA_MenuBarControlTypeId, UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId,
-    UIA_NotificationEventId, UIA_PROPERTY_ID, UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId,
-    UIA_RadioButtonControlTypeId, UIA_Selection2FirstSelectedItemPropertyId,
-    UIA_Selection2ItemCountPropertyId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
+    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
+    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_NotificationEventId,
+    UIA_PROPERTY_ID, UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId,
+    UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
     UIA_StatusBarControlTypeId, UIA_TabControlTypeId, UIA_TabItemControlTypeId,
     UIA_Text_TextSelectionChangedEventId, UIA_TextControlTypeId, UIA_ToolBarControlTypeId,
-    UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_ValueValuePropertyId,
-    UIA_WindowControlTypeId, UiaRaiseActiveTextPositionChangedEvent, UiaRaiseAutomationEvent,
+    UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
+    UiaRaiseActiveTextPositionChangedEvent, UiaRaiseAutomationEvent,
     UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
 };
 use windows_core::Interface;
@@ -67,24 +66,7 @@ pub(crate) fn answer_property(
     property: i32,
     answer: crate::stdin::PropertyAnswer,
 ) -> Result<(), String> {
-    let of_a_pattern = [
-        (
-            UIA_ValueValuePropertyId,
-            UIA_LegacyIAccessibleDefaultActionPropertyId,
-        ),
-        (
-            UIA_DragIsGrabbedPropertyId,
-            UIA_DropTargetDropTargetEffectsPropertyId,
-        ),
-        (
-            UIA_Selection2FirstSelectedItemPropertyId,
-            UIA_Selection2ItemCountPropertyId,
-        ),
-    ];
-    if of_a_pattern
-        .iter()
-        .any(|(first, last)| (first.0..=last.0).contains(&property))
-    {
+    if pattern_properties::is_a_patterns(property) {
         return Err(format!("the property {property} is a pattern's"));
     }
     *PROPERTY_ANSWER
