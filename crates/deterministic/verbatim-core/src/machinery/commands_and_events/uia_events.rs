@@ -17,7 +17,7 @@ use verbatim_protocol::peer::{
 use verbatim_rule_types::{ProgramName, Property as OfRules, UiaPlainKind};
 
 use self::other::Other;
-use super::event::{EventElement, EventObject, HungWindow, SourceEvent, ToldIn};
+use super::event::{EventElement, EventObject, ServedWindow, SourceEvent, ToldIn};
 use super::event_data::On;
 use super::event_judging::{NearWindow, RuleEvent};
 use super::event_names::Named;
@@ -614,5 +614,8 @@ pub(in crate::machinery) const fn broke_finding_window(tell: &OutpostTell) -> bo
 
 /// The window of `tell`, which a reader found hung.
 pub(in crate::machinery) fn hung(tell: HungTell) -> SourceEvent {
-    SourceEvent::Hung(HungWindow::of(tell.window, tell.process))
+    SourceEvent::Hung(ServedWindow {
+        facts: tell.window,
+        serving: tell.process,
+    })
 }

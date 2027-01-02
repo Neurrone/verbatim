@@ -1,10 +1,8 @@
 //! The MSAA events that the drain queues, each made here alone, of an event it heard and
 //! of its window as it read it.
 
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
-use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{Identity, ProcessKey, ProgramOf, WinEvent};
+use verbatim_protocol::peer::{Identity, ProgramOf, WinEvent};
 use verbatim_rule_types::ProgramName;
 
 use super::ordered_win_event_limiter::Heard;
@@ -12,7 +10,7 @@ use super::sorted::Other;
 use crate::control_behaviours::behaviours::Is;
 use crate::core::Core;
 use crate::machinery::commands_and_events::commands::AncestryNode;
-use crate::machinery::commands_and_events::event::{EventMsaa, EventObject, ToldIn};
+use crate::machinery::commands_and_events::event::{EventMsaa, EventObject, ServedWindow, ToldIn};
 use crate::machinery::commands_and_events::event_data::On;
 use crate::machinery::commands_and_events::event_judging::{HookWindow, RuleEvent};
 use crate::machinery::cx::Cx;
@@ -21,25 +19,19 @@ use crate::machinery::processes::question_subject::{Thing, served};
 use crate::machinery::reducer::{Decision, Dropped};
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 
-/// A window of an accepted event as the drain read it: its facts, the process that serves
-/// it, as Core records it, and the program that owns it, which the read of a hung window
-/// does not say.
+/// A window of an accepted event, which answers, as the drain read it, with the program
+/// that owns it, which the read of a hung window does not say.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Seen {
-    pub(super) facts: Box<WindowFacts>,
-    pub(super) serving: ProcessKey,
+    pub(super) window: ServedWindow,
     pub(super) owner: ProgramOf,
 }
 
 impl Seen {
     /// The program's object in this window, which no reader keeps.
     pub(super) fn thing(&self) -> Thing {
-        Thing::in_window(&self.facts, self.serving, self.owner.clone())
-    }
-
-    /// Its handle.
-    pub(super) const fn handle(&self) -> WindowHandle {
-        self.facts.window.handle
+        let ServedWindow { facts, serving } = &self.window;
+        Thing::in_window(facts, *serving, self.owner.clone())
     }
 }
 
@@ -71,7 +63,7 @@ impl MsaaEvent {
 
     /// Its window, and the process that serves it.
     pub(in crate::machinery) const fn told_in(&self) -> ToldIn<'_> {
-        (Ok(Some(&self.seen.facts)), self.seen.serving)
+        self.seen.window.told_in()
     }
 
     /// It as the rules of `by` see it, whose control's window is of `program`. `None` for a
@@ -81,14 +73,14 @@ impl MsaaEvent {
         program: Option<&'a ProgramName>,
         by: &'a Generation,
     ) -> Option<RuleEvent<'a>> {
-        let facts = &self.seen.facts;
+        let facts = &self.seen.window.facts;
         let window = HookWindow::Read { facts, program };
         RuleEvent::msaa(self.event(), self.ids(), window, by)
     }
 
     const fn ids(&self) -> MsaaIds {
         MsaaIds {
-            window: self.seen.handle(),
+            window: self.seen.window.facts.window.handle,
             object: self.object,
             child: self.child,
         }
@@ -101,12 +93,8 @@ impl MsaaEvent {
 
     /// The object it names, as its window's program is asked for it.
     fn object(&self) -> EventMsaa {
-        let Seen {
-            facts,
-            serving,
-            owner,
-        } = &self.seen;
-        let window = served(facts, *serving, owner.clone());
+        let ServedWindow { facts, serving } = &self.seen.window;
+        let window = served(facts, *serving, self.seen.owner.clone());
         EventMsaa::of(window, *serving, self.object, self.child)
     }
 
@@ -197,13 +185,13 @@ fn held(cx: &Cx, event: WinEvent, object: &EventMsaa) -> Option<AncestryNode> {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) struct MsaaCaret {
     to: WhichFocus,
-    seen: Seen,
+    window: ServedWindow,
 }
 
 impl MsaaCaret {
-    /// One in the window `seen`, sent to the focus `to`.
-    pub(super) const fn drained(to: WhichFocus, seen: Seen) -> Self {
-        Self { to, seen }
+    /// One in `window`, sent to the focus `to`.
+    pub(super) const fn drained(to: WhichFocus, window: ServedWindow) -> Self {
+        Self { to, window }
     }
 
     /// The focus it was sent to.
@@ -213,7 +201,7 @@ impl MsaaCaret {
 
     /// Its window, and the process that serves it.
     pub(in crate::machinery) const fn told_in(&self) -> ToldIn<'_> {
-        (Ok(Some(&self.seen.facts)), self.seen.serving)
+        self.window.told_in()
     }
 
     /// The focus it was sent to: at its turn every focus queued before it has been committed

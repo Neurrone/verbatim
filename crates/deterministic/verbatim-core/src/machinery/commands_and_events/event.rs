@@ -49,20 +49,20 @@ pub(in crate::machinery) enum SourceEvent {
     /// A change signal of a followed terminal.
     Terminal(TerminalEvent),
     /// A window found hung as an event of it was handled.
-    Hung(HungWindow),
+    Hung(ServedWindow),
 }
 
-/// A window that a reader or the drain found hung.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery) struct HungWindow {
-    window: Box<WindowFacts>,
-    process: ProcessKey,
+/// The window of an event, and the process that serves it, as Core records it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) struct ServedWindow {
+    pub(super) facts: Box<WindowFacts>,
+    pub(super) serving: ProcessKey,
 }
 
-impl HungWindow {
-    /// `window`, which `process` serves.
-    pub(super) const fn of(window: Box<WindowFacts>, process: ProcessKey) -> Self {
-        Self { window, process }
+impl ServedWindow {
+    /// It as an event's window.
+    pub(super) const fn told_in(&self) -> ToldIn<'_> {
+        (Ok(Some(&self.facts)), self.serving)
     }
 }
 
@@ -284,7 +284,7 @@ impl Event {
             SourceEvent::UiaDesktop(event) => event.told_in(),
             SourceEvent::UiaFollowed(event) => event.told_in(),
             SourceEvent::Terminal(event) => event.told_in(),
-            SourceEvent::Hung(hung) => (Ok(Some(&hung.window)), hung.process),
+            SourceEvent::Hung(window) => window.told_in(),
         }
     }
 
