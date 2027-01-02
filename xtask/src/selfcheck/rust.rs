@@ -18,6 +18,47 @@ pub(super) struct LineFacts {
     pub(super) in_cfg_attr: bool,
 }
 
+/// The types that later phases add cases to: properties, kinds of events, interfaces,
+/// behaviours, what rules do and a batch's steps.
+const GROWING: [&str; 23] = [
+    "Backend",
+    "Backends",
+    "DesktopEvent",
+    "DesktopKind",
+    "Event",
+    "EventKind",
+    "EventWord",
+    "FactOf",
+    "FocusKind",
+    "FollowedEvent",
+    "FollowedKind",
+    "Is",
+    "MsaaKind",
+    "NodeApi",
+    "NodeRef",
+    "OnEvent",
+    "OpKind",
+    "PropertyId",
+    "ReaderNodeRef",
+    "TextOp",
+    "UiaKind",
+    "WinEvent",
+    "WindowFact",
+];
+
+/// The type of [`GROWING`] whose cases a `matches!` of `code` names. One whose cases
+/// begin on a later line than its `matches!` is not found.
+fn silent_new_case(code: &str) -> Option<&'static str> {
+    let (_, tested) = code.split_once("matches!(")?;
+    let named = tested.split("::").filter_map(|before| {
+        before
+            .rsplit(|character: char| !(character.is_alphanumeric() || character == '_'))
+            .next()
+    });
+    let mut named = named.filter_map(|name| GROWING.into_iter().find(|each| *each == name));
+    named.next()
+}
+
 /// The first call of `code` that may give a default for a missing value.
 fn default_call(code: &str) -> Option<&'static str> {
     DEFAULTS.iter().copied().find(|call| {
@@ -124,6 +165,12 @@ pub(super) fn rust_line(raw: &str, facts: LineFacts, corpus: &Corpus) -> Vec<(Pa
                 "`{}`: answer whether the value can be missing from another process, the system, a file or the user",
                 call.trim_matches(['.', '('])
             ),
+        ));
+    }
+    if !in_test && let Some(growing) = silent_new_case(&bare) {
+        hits.push((
+            Pattern::SilentNewCase,
+            format!("`matches!` over `{growing}`: answer whether a case added later may be answered no with nothing logged; if not, write a full `match`"),
         ));
     }
     if let Some(marker) = unsafe_send_sync(&bare) {

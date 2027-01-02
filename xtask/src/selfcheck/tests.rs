@@ -277,6 +277,25 @@ fn a_hand_written_unsafe_impl_of_send_or_sync_is_a_prompt() {
     assert!(!Pattern::UnsafeSendSync.exact());
 }
 
+/// A `matches!` over a type that later phases add cases to is a prompt in product code,
+/// and one over a role, a name that only ends as such a type's or a full match is none.
+#[test]
+fn a_matches_over_a_type_that_grows_is_a_prompt() {
+    let source = "let a = matches!(kind, EventKind::Show | EventKind::Hide);\n\
+        let a = matches!(api, Some((Api::Of(Backend::Msaa), _)));\n\
+        let a = matches!(role, Role::Menu);\n\
+        let a = matches!(why, LastEvent::Gone);\n\
+        let a = match kind { EventKind::Show => true, EventKind::Hide => false };\n\
+        // matches!(kind, EventKind::Show)\n";
+    let corpus = corpus(&[], &[], "");
+    assert_eq!(
+        patterns("crates/a/src/a.rs", source, &corpus),
+        [1, 2].map(|line| (line, Pattern::SilentNewCase))
+    );
+    assert_eq!(patterns("crates/a/tests/a.rs", source, &corpus), []);
+    assert!(!Pattern::SilentNewCase.exact());
+}
+
 #[test]
 fn an_ignored_test_is_a_prompt_outside_the_matrix() {
     let corpus = corpus(&[], &[], "");

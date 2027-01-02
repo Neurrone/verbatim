@@ -173,6 +173,7 @@ enum Pattern {
     UnknownSymbol,
     UnsafeSendSync,
     IgnoredTest,
+    SilentNewCase,
 }
 
 impl Pattern {
@@ -191,7 +192,10 @@ impl Pattern {
 
     /// Whether a moved line's hit is left out: what it asks was there before.
     fn leaves_out_moved_lines(self) -> bool {
-        matches!(self, Self::Default | Self::UnknownSymbol)
+        matches!(
+            self,
+            Self::Default | Self::UnknownSymbol | Self::SilentNewCase
+        )
     }
 
     fn name(self) -> &'static str {
@@ -206,6 +210,7 @@ impl Pattern {
             Self::UnknownSymbol => "backticked symbol found nowhere",
             Self::UnsafeSendSync => "hand-written unsafe impl of Send or Sync",
             Self::IgnoredTest => "ignored test",
+            Self::SilentNewCase => "test that answers no for a case added later",
         }
     }
 }
