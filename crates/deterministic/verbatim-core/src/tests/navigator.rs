@@ -23,7 +23,7 @@ use super::rig::{Did, Rig};
 use super::rules::around::path;
 use super::synth_settings_ring::run_mapped;
 use crate::features::review::navigator::Script::{
-    self, Current, FirstChild, Next, Parent, Previous, ToFocus,
+    self, Current, FirstChild, Next, Parent, Previous, ToFocus, ToggleFocusMovesNavigator,
 };
 use crate::features::{
     CommandName, ControlRead, FocusedRead, ParentRead, SelectionRead, StatesRead,
@@ -98,12 +98,66 @@ fn left_for_above(ids: MsaaIds, read: NodeRead) -> Rig {
     rig
 }
 
-/// NVDA makes the later object of a repeat its focus, though it says nothing of it.
+/// The command that has the navigator follow the focus, or not, is pressed, which makes it
+/// `on`.
+#[track_caller]
+fn toggles_following(rig: &mut Rig, on: bool) {
+    let says = if on {
+        "say FocusMovesNavigatorOn"
+    } else {
+        "say FocusMovesNavigatorOff"
+    };
+    assert_eq!(run(rig, ToggleFocusMovesNavigator), ["save", says]);
+    let saved = rig.saved.last().expect("a save");
+    assert_eq!(saved.per_profile.reader.follow_focus, on);
+}
+
+/// NVDA makes the later object of a repeat its focus, though it says nothing of it, and
+/// the navigator goes there where it follows the focus.
 #[test]
-fn the_navigator_goes_back_to_a_focus_read_again_as_it_was() {
-    let mut rig = left_for_above(client(3), item(20));
-    assert_eq!(focused_as(&mut rig, 23, item(23)), [""; 0]);
-    assert_eq!(rig.decided(), ["repeat"]);
+fn the_navigator_goes_back_to_a_focus_read_again_as_it_was_if_it_follows() {
+    for follows in [true, false] {
+        let mut rig = left_for_above(client(3), item(20));
+        if !follows {
+            toggles_following(&mut rig, false);
+        }
+        assert_eq!(focused_as(&mut rig, 23, item(23)), [""; 0]);
+        assert_eq!(rig.decided(), ["repeat"]);
+        assert_eq!(on_focus(&rig), follows);
+    }
+}
+
+/// `script_toggleFocusMovesNavigatorObject` (`globalCommands.py` 3408 to 3418). Off from
+/// the start there is no navigator object until the command that goes to the focus. It then
+/// stays on that control, which can be read and moved from, until it follows again
+/// (`api.py` 189 to 190).
+#[test]
+fn a_navigator_that_does_not_follow_the_focus_stays_on_its_control() {
+    let mut rig = Rig::listening_with(&[APP]);
+    toggles_following(&mut rig, false);
+    first(&mut rig);
+    for script in [Current, Parent, Next, Previous, FirstChild] {
+        assert_eq!(run(&mut rig, script), NONE, "{script:?}");
+    }
+    assert_eq!(run(&mut rig, ToFocus), ["say MoveToFocus", READ]);
+    assert!(on_focus(&rig));
+    answers_read(&mut rig, 1, control("c1", Role::Button, &[])).said();
+    let object = rig.read(|core| core.navigator_object());
+    assert!(object.is_some());
+    for number in [4, 5] {
+        let met = (&[][..], ReaderCrossingWalkEnd::Before(1));
+        gains(&mut rig, number, met, number).said();
+        assert!(!on_focus(&rig));
+        assert_eq!(rig.read(|core| core.navigator_object()), object);
+    }
+    assert_eq!(run(&mut rig, Current), [READ]);
+    let now = control("c1 now", Role::Button, &[]);
+    assert_eq!(answers_read(&mut rig, 1, now), ["say c1 now Button"]);
+    leaves(&mut rig);
+    toggles_following(&mut rig, true);
+    assert!(!on_focus(&rig));
+    let met = (&[][..], ReaderCrossingWalkEnd::Before(1));
+    gains(&mut rig, 6, met, 6).said();
     assert!(on_focus(&rig));
 }
 

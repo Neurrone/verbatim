@@ -574,6 +574,10 @@ macro_rules! fixed_messages {
             SimpleReviewModeOn "message-simple-review-mode-on",
             /// The same, off.
             SimpleReviewModeOff "message-simple-review-mode-off",
+            /// NVDA's "focus moves navigator object on", from the command that turns it on.
+            FocusMovesNavigatorOn "message-focus-moves-navigator-on",
+            /// The same, off.
+            FocusMovesNavigatorOff "message-focus-moves-navigator-off",
             /// The name of the desktop window, where a dead element's Parent lands
             /// — NVDA's "Desktop".
             Desktop "message-desktop",

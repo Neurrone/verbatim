@@ -158,6 +158,9 @@ or with `awake_seconds` 0, there is none. It is read as Verbatim starts.
   for layout alone and goes to those inside them. NVDA's "Simple review mode",
   off where NVDA's is on. The command that turns it on and off has no key, as in
   NVDA, and it has no place in the dialog yet.
+- `follow_focus`: the navigator object goes to each control that gets the focus.
+  When off, it stays where it is until a command moves it. NVDA's
+  "Follow system focus", toggled with Verbatim+7. It has no place in the dialog yet.
 - `delayed_character_descriptions`: describe the character the caret moves
   to by a key that moves it by one, "b", then "Bravo" after a second. A character with no description, such as a comma, has none.
   The synthesizer makes the pause, and Windows OneCore voices shorten it at

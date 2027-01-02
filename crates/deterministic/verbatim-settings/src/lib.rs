@@ -524,6 +524,9 @@ macro_rules! reader_settings {
                     "docs/parity/review.md#navigation-tree-shape",
                     &[Ours::Default("false")],
                 ));
+            /// The navigator object follows the focus (NVDA's "Follow system focus").
+            FollowFocus, follow_focus: bool = true,
+                same("reviewCursor.followFocus");
             /// Describe a character after a pause as the caret moves by one: "b", then
             /// "Bravo" (NVDA's "Delayed descriptions for characters on cursor
             /// movement").

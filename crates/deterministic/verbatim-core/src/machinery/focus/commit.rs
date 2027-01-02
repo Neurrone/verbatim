@@ -397,8 +397,9 @@ impl Shared {
 impl crate::Core {
     /// The commit's transition, the write `next` allowed: the focus's
     /// record, then the settings' hold, which judges the ancestry before and
-    /// after, then the judge of the focus speech not yet ended. The
-    /// utterances it finds expired.
+    /// after, then the navigator, which follows by the settings then in force, as
+    /// NVDA switches profiles first (`api.py` 183 to 190), then the judge of the
+    /// focus speech not yet ended. The utterances it finds expired.
     fn commit(
         &mut self,
         next: Next,
@@ -410,9 +411,21 @@ impl crate::Core {
         if let Some(focus) = self.holders.focus().app_names().next() {
             self.settings.committed(before, focus);
         }
+        self.navigator_follows();
         let foreground = self.holders.foreground();
         let expired = self.focus().expired(&self.utterances, foreground);
         (lent, expired)
+    }
+
+    /// Whether the focus `control` repeats the committed one ([`Focus::repeated`]), which
+    /// then stands for it: a navigator that follows the focus goes back to that one, as
+    /// NVDA makes the later object its focus (`api.py` 189 to 190).
+    pub(super) fn repeated(&mut self, last: Instance, control: (Instance, &Control)) -> bool {
+        let same = (self.holders).change(|all| all.focus.repeated(&all.controls, last, control));
+        if same {
+            self.navigator_follows();
+        }
+        same
     }
 
     /// The focus's record, with what the table has of its controls.
@@ -496,20 +509,7 @@ impl Tracked {
         found: FoundNow,
     ) -> Lent {
         let beside = (&mut self.controls, &self.foreground);
-        let lent = self.focus.commit(beside, next, commit, found);
-        self.navigate_to_focus();
-        lent
-    }
-
-    /// Whether the focus `control` repeats the committed one ([`Focus::repeated`]), which
-    /// then stands for it: the navigator goes back to that one, as NVDA makes the later
-    /// object its focus (`api.py` 189 to 190).
-    pub(super) fn repeated(&mut self, last: Instance, control: (Instance, &Control)) -> bool {
-        let same = self.focus.repeated(&self.controls, last, control);
-        if same {
-            self.navigate_to_focus();
-        }
-        same
+        self.focus.commit(beside, next, commit, found)
     }
 }
 

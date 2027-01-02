@@ -26,8 +26,8 @@ use super::rig::Rig;
 use crate::commands::{Pressed, SkimReading};
 use crate::core::StackedBy;
 use crate::machinery::settings_apps_and_rules::settings::{
-    AllowSkimReadingInSayAll, AppName, DelayedCharacterDescriptions, FollowCaret, Hold, Profile,
-    ProfileName, Settings, Trigger,
+    AllowSkimReadingInSayAll, AppName, DelayedCharacterDescriptions, FollowCaret, FollowFocus,
+    Hold, Profile, ProfileName, Settings, Trigger,
 };
 use crate::{Core, Input, Peer};
 
@@ -497,6 +497,27 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
     // Another of its windows keeps the hold.
     commits(&mut rig, 3, &[VERBATIM, VERBATIM], Before::Stale);
     assert_eq!(hold(&mut rig), held);
+}
+
+/// The navigator follows a focus by the settings in force for that focus, and not by those
+/// of the one before: NVDA switches profiles first (`api.py` 183 to 190).
+#[test]
+fn the_navigator_follows_a_focus_by_the_settings_of_its_own_program() {
+    let stays = Profile::default().with::<FollowFocus>(false);
+    // Verbatim's own windows are under the settings of the program they were opened from.
+    for focuses in [
+        &[(EXPLORER, true), (NOTEPAD, false), (VERBATIM, false)][..],
+        &[(NOTEPAD, false), (WORDPAD, true)],
+    ] {
+        let mut rig = with_programs(&[("notepad", stays.clone())]);
+        process(&mut rig, VERBATIM.0);
+        let before = [Before::NoFocus, Before::Current, Before::Stale];
+        for ((number, before), (owner, follows)) in (1..).zip(before).zip(focuses) {
+            commits(&mut rig, number, &[*owner], before);
+            let on_focus = rig.reducer.core().navigator_is_focus();
+            assert_eq!(on_focus, *follows, "{owner:?}");
+        }
+    }
 }
 
 #[test]

@@ -27,13 +27,15 @@ use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::Running;
 use crate::machinery::navigator::{Moved, moved};
-use crate::machinery::settings_apps_and_rules::settings::SimpleReviewMode;
+use crate::machinery::settings_apps_and_rules::settings::{FollowFocus, SimpleReviewMode};
 
 /// The scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Script {
     /// `script_toggleSimpleReviewMode`.
     ToggleSimpleReviewMode,
+    /// `script_toggleFocusMovesNavigatorObject`.
+    ToggleFocusMovesNavigator,
     /// `script_navigatorObject_current`.
     Current,
     /// `script_navigatorObject_toFocus`.
@@ -54,6 +56,9 @@ impl Script {
     pub(crate) const fn nvda(self) -> Against {
         Against::Nvda(Nvda::same(match self {
             Self::ToggleSimpleReviewMode => "GlobalCommands.script_toggleSimpleReviewMode",
+            Self::ToggleFocusMovesNavigator => {
+                "GlobalCommands.script_toggleFocusMovesNavigatorObject"
+            }
             Self::Current => "GlobalCommands.script_navigatorObject_current",
             Self::ToFocus => "GlobalCommands.script_navigatorObject_toFocus",
             Self::Parent => "GlobalCommands.script_navigatorObject_parent",
@@ -70,6 +75,15 @@ pub const COMMANDS: &[Command] = &[
         CommandName::Navigator(Script::ToggleSimpleReviewMode),
         Scope::Global("toggle simple review mode", toggle_simple_review_mode),
         &[],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Navigator(Script::ToggleFocusMovesNavigator),
+        Scope::Global(
+            "toggle whether the focus moves the navigator object",
+            toggle_focus_moves_navigator,
+        ),
+        &["kb:7+verbatim"],
         Flags::DEFAULT,
     ),
     Command::new(
@@ -131,6 +145,20 @@ fn toggle_simple_review_mode(mut cx: Cx, press: Pressed) -> Running {
             Message::SimpleReviewModeOn
         } else {
             Message::SimpleReviewModeOff
+        })]);
+        Ok(())
+    })
+}
+
+/// `script_toggleFocusMovesNavigatorObject` (`globalCommands.py` 3402 to 3418).
+fn toggle_focus_moves_navigator(mut cx: Cx, press: Pressed) -> Running {
+    Box::pin(async move {
+        let on = !cx.read(Core::setting::<FollowFocus>);
+        cx.set_setting::<FollowFocus>(on, &press);
+        cx.say([Span::message(if on {
+            Message::FocusMovesNavigatorOn
+        } else {
+            Message::FocusMovesNavigatorOff
         })]);
         Ok(())
     })

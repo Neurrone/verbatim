@@ -45,7 +45,7 @@ A walk that passes over several panes misses the budget, 10 ms from the key to t
 
 - Both trees are ported: the full tree and simple review, chosen by `simpleReviewMode` with NVDA's name, simple review off by default where NVDA's is on; next and previous in flow use the simple tree in either setting, as NVDA's do ([the parity entry](../parity/review.md), "Navigation tree shape").
 - Core judges every object, so no batch step is added; "The simple tree" gives the options and the reason.
-- `simpleReviewMode` is in the settings file, as `simple_review_mode`; `followFocus` joins it when the review row builds it.
+- `simpleReviewMode` and `followFocus` are in the settings file, as `simple_review_mode` and `follow_focus`.
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
 - This work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
 - What is so now, beyond that ruling: those unit tests are there, and the moves, in both trees, are also recorded in scenarios, beside NVDA's speech.
@@ -56,9 +56,9 @@ The decisions this design makes are Claude's, listed in "Claude's decisions" for
 
 NVDA keeps the navigator object as one global, written by `setNavigatorObject` (`api.py` 317 to 356), which also drops the review position (332 to 334); `setFocusObject` calls it for every focus while `followFocus` is on (189 to 190).
 
-Core's record is `Navigator` in `machinery/navigator.rs`: none before the first focus, else a holder of one entry of the table of controls, with the review position in it ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "The table of controls"). Each write is made in the job at the front of Core's queue:
+Core's record is `Navigator` in `machinery/navigator.rs`: none until it first goes to a focus, else a holder of one entry of the table of controls, with the review position in it ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "The table of controls"). Each write is made in the job at the front of Core's queue:
 
-- Each commit of a focus, and a focus that repeats the committed one, has the navigator hold the focus's own entry. So "the navigator is on the focus" is stored nowhere: both hold one number.
+- While `followFocus` is on, each commit of a focus, and a focus that repeats the committed one, has the navigator hold the focus's own entry. So "the navigator is on the focus" is stored nowhere: both hold one number.
 - A move holds the entry of the ancestor in one case: a move to the parent, where the walk that entered the control below went on to that ancestor, and the program, asked now, says that it is the parent. NVDA's walk stores that very object as `parent`. Every other move makes an entry, which takes the event ids from an older one, as NVDA's new object does, so that a change of it is not said as an ancestor's.
 - Each write leaves the review position unset, and only the caret's job sets it, while the navigator is on the focus. The end of the reader's run unsets it.
 

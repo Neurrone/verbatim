@@ -7,10 +7,11 @@
 //! NVDA's navigator object, `api.getNavigatorObject()`, with the review position in it:
 //! a control of the [table](TrackedControls), which this record holds.
 //!
-//! It follows each focus committed, and each that repeats the committed one. Whether it is
-//! on the focus is stored nowhere: both then hold one entry. What only names it, as a job
-//! does, has its [`ControlNumber`], and finds the control while it is kept, whatever has
-//! become of the focus and wherever the navigator went since.
+//! It follows each focus committed, and each that repeats the committed one, while the
+//! setting [`FollowFocus`] is on, and else stays where it is. Whether it is on the focus is
+//! stored nowhere: both then hold one entry. What only names it, as a job does, has its
+//! [`ControlNumber`], and finds the control while it is kept, whatever has become of the
+//! focus and wherever the navigator went since.
 
 mod moves;
 
@@ -26,8 +27,9 @@ use super::text::HeldRange;
 use super::tracked_controls::{ControlNumber, HeldRead, Tracked, TrackedControls};
 use crate::core::Core;
 use crate::features::announcement::Reported;
+use crate::machinery::settings_apps_and_rules::settings::FollowFocus;
 
-/// The navigator; `None` before the first commit of a focus.
+/// The navigator; `None` until it first goes to a focus.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) struct Navigator(Option<At>);
 
@@ -82,13 +84,6 @@ impl Navigator {
 }
 
 impl Tracked {
-    /// The navigator goes to the focus, as each commit has it do.
-    pub(in crate::machinery) fn navigate_to_focus(&mut self) {
-        if let Some(focus) = self.focus.object() {
-            self.navigator.set(focus);
-        }
-    }
-
     /// Writes `review` as the review position, if the navigator is on the focus `of`,
     /// committed still and with its node; otherwise gives it back. A range is anchored in
     /// one commit's node, so the two are compared by number. NVDA compares with `==`
@@ -127,7 +122,19 @@ impl Core {
 
     /// The navigator goes to the focus.
     pub(crate) fn navigate_to_focus(&mut self) {
-        self.holders.change(Tracked::navigate_to_focus);
+        self.holders.change(|all| {
+            if let Some(focus) = all.focus.object() {
+                all.navigator.set(focus);
+            }
+        });
+    }
+
+    /// The navigator goes to the focus just set, if it follows the focus (`api.py` 189 to
+    /// 190). To be called once the settings are those in force for that focus.
+    pub(in crate::machinery) fn navigator_follows(&mut self) {
+        if self.setting::<FollowFocus>() {
+            self.navigate_to_focus();
+        }
     }
 
     /// The focus, where the control `number` is it, NVDA's `==`.

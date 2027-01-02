@@ -598,6 +598,7 @@ pub const NO_CONTROL: &[(&str, Without)] = {
         ),
         ("reader.follow_caret", EVERYDAY),
         ("reader.simple_review_mode", EVERYDAY),
+        ("reader.follow_focus", EVERYDAY),
         ("reader.report_background_progress_bars", EVERYDAY),
         ("theme.id", EVERYDAY),
         ("theme.sounds_during_say_all", EVERYDAY),

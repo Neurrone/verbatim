@@ -6,7 +6,7 @@ Deliberate differences in object navigation, the navigator and review cursor, an
 
 NVDA's default is simple review on, a filtered tree ([Focus and the navigator](../nvda/focus-and-navigator.md)).
 
-Verbatim: simple review is off by default, where NVDA's is on. The setting `simple_review_mode`, and a command that NVDA gives no key either, choose between the two trees. Next and previous in flow are to use the simple tree in either setting, as NVDA's do, and `followFocus` comes with NVDA's name and default when the review row builds them.
+Verbatim: simple review is off by default, where NVDA's is on. The setting `simple_review_mode`, and a command that NVDA gives no key either, choose between the two trees. Next and previous in flow are to use the simple tree in either setting, as NVDA's do, when the review row builds them.
 
 **Approved**.
 
@@ -30,9 +30,17 @@ Verbatim judges every static text by its name, value and description, so one tha
 
 With no navigator object each navigator command says "No navigator object" in both readers. NVDA has none only when it was set to none, so it nearly never says it (`globalCommands.py` 1516 to 1522): it keeps the object of a program that has closed. Its current object then says "button invisible" of an MSAA button and nothing of a UI Automation element, next "No next", previous "No previous", first child "No objects inside" and parent "No containing object" (captured 2027-01-02, NVDA alpha-58022).
 
-Verbatim says "No navigator object" for every command where the program's reader ended, where the focus's element could not be found ([backends](backends.md), "Focus elements an outpost cannot find"), and before the first focus, where NVDA has the desktop. Until the reader of a closed program has ended, a move says its edge, as NVDA's.
+Verbatim says "No navigator object" for every command where the program's reader ended, where the focus's element could not be found ([backends](backends.md), "Focus elements an outpost cannot find"), and before the navigator object first goes to a focus, where NVDA has the desktop: before the first focus, or while `follow_focus` has been off from the start and no command has moved there. Until the reader of a closed program has ended, a move says its edge, as NVDA's.
 
 **Approved**: Verbatim keeps its message, since it says what is the matter, where NVDA says a dead control's role or nothing.
+
+### Caret moves in a focus that the navigator object did not follow
+
+With "Follow system focus" off, NVDA's review cursor follows the caret wherever the navigator object equals the focus (`handleCaretMove`, `review.py` 159 to 176), so also after the focus has left that object and come back to it. By source: not heard yet.
+
+Verbatim's follows only while the navigator object is the one read as the focus came to it, since a place in the text belongs to that reading of the control. So after the focus comes back, the review cursor stays where it was until the navigator object goes to the focus again, by its command or by following.
+
+**Pending** (Claude, 2027-01-02).
 
 ### Report of the current object, pressed again
 
