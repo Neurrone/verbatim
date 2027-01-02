@@ -40,7 +40,7 @@ With "Follow system focus" off, the navigator object can stay on a control of a 
 
 Verbatim says nothing of a UI Automation element, as NVDA, and "Unknown" of an MSAA control, whose role can no longer be read. By source: not heard yet.
 
-**Pending** (Claude, 2027-01-02).
+**Approved** until [the review phase](../roadmap/review.md) matches NVDA.
 
 ### Caret moves in a focus that the navigator object did not follow
 
@@ -48,7 +48,7 @@ NVDA's review cursor follows the caret wherever the navigator object equals the 
 
 Verbatim's follows only while the navigator object is the one read as the focus came to it, since a place in the text belongs to that reading of the control. So in both cases the review cursor stays where it was until the navigator object goes to the focus again, by the command that takes it there or by following.
 
-**Pending** (Claude, 2027-01-02).
+**Approved** until [the review phase](../roadmap/review.md) matches NVDA.
 
 ### Report of the current object, pressed again
 
@@ -80,7 +80,7 @@ With "Follow system focus" off, NVDA takes the navigator object to the lock scre
 
 Verbatim leaves it where it was, so on the lock screen the navigator commands read the control that the user locked Windows on.
 
-**Pending** (Claude, 2027-01-02): until [secure screens](../roadmap/secure-screens.md), which list both of NVDA's events.
+**Approved** until [secure screens](../roadmap/secure-screens.md), which list both of NVDA's events.
 
 ### First child of the desktop or of a window that is not responding
 
