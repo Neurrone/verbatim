@@ -237,7 +237,8 @@ impl InNoWindowTell {
 /// Why the listener found no window for an event's element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NoWindow {
-    /// The element is in none, or its window had ended by the time it was read.
+    /// The element is in none, or its window had ended by the time it was read, or the walk
+    /// to a notification's failed, which NVDA takes as none.
     InNone,
     /// The window could not be read.
     Unread(NoAnswer),

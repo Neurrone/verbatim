@@ -36,8 +36,9 @@ pub(in crate::machinery) struct Lasting {
 /// What a control of one interface alone has.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum Special {
-    /// Nothing that is known: any other control, and an element that an outpost read,
-    /// which does not say which process serves it.
+    /// Nothing that is known: any other control, an element in a console window, which is
+    /// of the program that owns the window, and an element that an outpost read, which does
+    /// not say which process serves it.
     Nothing,
     /// An MSAA menu item of the focus ancestry has what is above it: set as its commit is
     /// made, once the walk has read its ancestors.
@@ -61,7 +62,7 @@ impl Lasting {
         self.special = Special::MenuItem(item);
     }
 
-    /// It is an element of the program `program`, and not of the one that owns its window.
+    /// It is an element of the program `program`, whether or not that one owns its window.
     pub(in crate::machinery) fn is_element_of(&mut self, program: ProcessKey) {
         self.special = Special::Element(program);
     }

@@ -585,8 +585,9 @@ impl Tested<'_> {
 /// the rules of `by` and by acceptance (`UIAHandler/__init__.py` 819 to 832). A
 /// notification of an element in no window counts by a rule alone, as
 /// `shouldProcessUIANotificationEvent` has it (`appModuleHandler.py` 817 to 845); one whose
-/// window was found and not read is in a window. The listener's callback drops were made before it told. What a rule did to have it taken
-/// joins `did`, and `Err` is why nothing is queued for it.
+/// window was found and not read is in a window. The listener's callback drops were made
+/// before it told. What a rule did to have it taken joins `did`, and `Err` is why nothing
+/// is queued for it.
 pub(in crate::machinery) fn uia_event(
     event: UiaDesktopEvent,
     by: &Generation,
