@@ -19,11 +19,15 @@
 //! - A document ([`is_document`]) no member reads reaches no package:
 //!   only the repository checks, the documents' among them, run.
 //!
-//! A literal naming a folder of documents, or one holding whole members
-//! (xtask's `"books"` and `"crates"`), starts a repository check's walk,
-//! and those run on every change, so it makes its member a reader of
-//! nothing (for `"crates"`: Claude, 2026-12-24, since it had every change
-//! to a crate run xtask's tests).
+//! Not every folder a literal names makes a reader. A folder holding whole
+//! members (xtask's `"crates"`) starts a repository check's walk, and those
+//! run on every change, so it makes no reader of a member's files (Claude,
+//! 2026-12-24, since it had every change to a crate run xtask's tests). A
+//! folder makes a reader of a document only when it lies in [`DOCUMENTS`], as
+//! `docs/porting/rules` does, which the extension rules' tests walk: a
+//! Markdown file beside data, as `sounds` holds, is no data. The packages
+//! that the repository checks run ([`REPOSITORY_CHECKS`]) walk such folders on
+//! every change, so a folder makes them readers of no document.
 //!
 //! A file in none of them (no member holds or reads it, and it is no
 //! document) runs the whole of `ci`, so no change goes unchecked
@@ -102,15 +106,24 @@ pub const WHOLE_RUN: &[&str] = &[
 /// documents and the experiments. A folder ends with `/`.
 pub const DOCUMENTS: &[&str] = &["books/", "docs/", "experiments/"];
 
+/// The packages whose code is the repository checks, which walk folders of
+/// documents on every change.
+const REPOSITORY_CHECKS: [&str; 2] = ["xtask", "verbatim-matrix-scan"];
+
 /// Whether `file`, from the workspace root, is a document: a Markdown file
 /// anywhere, or any file in one of [`DOCUMENTS`].
 pub fn is_document(file: &str) -> bool {
     Path::new(file)
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
-        || DOCUMENTS
-            .iter()
-            .any(|folder| is_at_or_under(file, folder.trim_end_matches('/')))
+        || in_documents(file)
+}
+
+/// Whether `path`, from the workspace root, is one of [`DOCUMENTS`] or in one.
+fn in_documents(path: &str) -> bool {
+    DOCUMENTS
+        .iter()
+        .any(|folder| is_at_or_under(path, folder.trim_end_matches('/')))
 }
 
 /// Why a change runs the whole of `ci`.
@@ -197,14 +210,12 @@ pub fn plan(
         }
         let mut read = false;
         for (path, reader) in reads {
-            // A document is read only where a literal names it: a folder
-            // of documents named is the start of a check's walk, and the
-            // repository checks run on every change.
-            let names = if document {
-                file == path
+            let through_a_folder = if document {
+                in_documents(path) && !REPOSITORY_CHECKS.contains(&reader.as_str())
             } else {
-                is_at_or_under(file, path) && !(holder.is_some() && workspace.holds_members(path))
+                holder.is_none() || !workspace.holds_members(path)
             };
+            let names = file == path || through_a_folder && is_at_or_under(file, path);
             if names {
                 read = true;
                 if holder != Some(reader.as_str()) {
@@ -382,13 +393,18 @@ mod tests {
 
     /// A document no member reads, Markdown anywhere or any file of the
     /// books, the agents' documents or the experiments, reaches no package,
-    /// nor does one a member reads only through a folder holding it, the
-    /// start of a check's walk.
+    /// nor does one that only the repository checks walk to, or Markdown beside
+    /// data or members that a package reads by their folder; another package
+    /// whose literal names a folder of documents reads what it holds.
     #[test]
     fn a_document_no_member_reads_reaches_no_package() {
-        let walks: Vec<Read> = ["books", "docs", "experiments", "crates", "xtask"]
-            .map(|folder| (folder.to_owned(), "xtask".to_owned()))
+        let read = |folder: &str, reader: &str| (folder.to_owned(), reader.to_owned());
+        let mut walks: Vec<Read> = ["books", "docs", "experiments", "crates", "xtask"]
+            .map(|folder| read(folder, "xtask"))
             .to_vec();
+        walks.push(read("docs", "verbatim-matrix-scan"));
+        walks.push(read("crates", "leaf"));
+        walks.push(read("sounds", "leaf"));
         let documents = [
             "CLAUDE.md",
             "books/dev/src/reference/xtask.md",
@@ -397,12 +413,23 @@ mod tests {
             "docs/parity/focus.md",
             "experiments/a-study/main.rs",
             "experiments/a-study/runs/log.txt",
+            "sounds/about.md",
             "xtask/README.md",
         ];
         assert_eq!(
             reach(&workspace(), &walks, &documents),
             Reach {
                 documents: files(&documents),
+                ..Reach::default()
+            }
+        );
+        walks.push(read("docs/parity", "leaf"));
+        assert_eq!(
+            reach(&workspace(), &walks, &documents),
+            Reach {
+                readers: BTreeMap::from([("leaf".to_owned(), files(&["docs/parity/focus.md"]))]),
+                documents: files(&documents),
+                tested: set(&["leaf"]),
                 ..Reach::default()
             }
         );
