@@ -14,7 +14,6 @@ use verbatim_protocol::peer::{
     FollowedEvent, FollowedTell, HungTell, Identity, InNoWindowTell, NoAnswer, NoWindow,
     OutpostTell, ProcessKey, Program, TerminalTell, UiaFocusTell, UiaForRules,
 };
-use verbatim_rule_matcher::Happened;
 use verbatim_rule_types::{ProgramName, Property as OfRules, UiaPlainKind};
 
 use self::other::Other;
@@ -140,7 +139,12 @@ impl UiaFocus {
     /// It as the rules of `by` see it.
     pub(in crate::machinery) fn for_rules<'a>(&'a self, by: &'a Generation) -> RuleEvent<'a> {
         let window = (NearWindow::Of(&self.window), self.program());
-        RuleEvent::uia(Happened::Uia(UiaPlainKind::Focus), &self.facts, window, by)
+        RuleEvent::uia(
+            UiaForRules::Plain(UiaPlainKind::Focus),
+            &self.facts,
+            window,
+            by,
+        )
     }
 }
 
@@ -318,27 +322,14 @@ impl UiaDesktopEvent {
         &'a self,
         by: &'a Generation,
     ) -> Option<RuleEvent<'a>> {
-        let window = (self.window(), self.program());
-        Some(RuleEvent::uia(self.happened()?, &self.facts, window, by))
-    }
-
-    fn happened(&self) -> Option<Happened> {
-        let known = |event: &DesktopEvent| {
-            event.for_rules().map(|what| match what {
-                UiaForRules::Plain(kind) => Happened::Uia(kind),
-                UiaForRules::Notification { activity } => Happened::UiaNotification {
-                    activity: activity.to_owned(),
-                },
-            })
+        let happened = match &self.said {
+            // No rule can name it, by its row of the protocol's `event_kinds!`.
+            Said::Progress { .. } => None,
+            Said::LiveRegionChanged { .. } => DesktopEvent::LiveRegionChanged.for_rules(),
+            Said::Other(other) => other.event().for_rules(),
         };
-        match &self.said {
-            Said::Progress { percent, place, .. } => known(&DesktopEvent::Progress {
-                percent: *percent,
-                place: *place,
-            }),
-            Said::LiveRegionChanged { .. } => known(&DesktopEvent::LiveRegionChanged),
-            Said::Other(other) => known(other.event()),
-        }
+        let window = (self.window(), self.program());
+        Some(RuleEvent::uia(happened?, &self.facts, window, by))
     }
 
     /// What it brought of its element.

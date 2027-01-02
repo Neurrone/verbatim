@@ -15,7 +15,7 @@
 
 use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{NoAnswer, WinEvent, WinEventTell};
+use verbatim_protocol::peer::{NoAnswer, UiaForRules, WinEvent, WinEventTell};
 use verbatim_rule_matcher::{Answer, Ask, Happened, Told};
 use verbatim_rule_types::{
     ControlFlag, ControlType, EventRule, ModuleName, MsaaKind, Pattern, ProgramName, Property,
@@ -184,7 +184,7 @@ enum Of<'a> {
     },
     /// A UI Automation event of the desktop's.
     Uia {
-        happened: Happened,
+        happened: UiaForRules<'a>,
         facts: &'a ElementFacts,
         window: NearWindow<'a>,
         program: Option<&'a ProgramName>,
@@ -245,7 +245,7 @@ impl<'a> RuleEvent<'a> {
     /// A UI Automation event of the desktop's, that brought `facts` of its element, in
     /// `window`, which `program` owns.
     pub(super) const fn uia(
-        happened: Happened,
+        happened: UiaForRules<'a>,
         facts: &'a ElementFacts,
         (window, program): (NearWindow<'a>, Option<&'a ProgramName>),
         by: &'a Generation,
@@ -283,7 +283,12 @@ impl<'a> RuleEvent<'a> {
                 object_id: ids.object,
                 child_id: ids.child,
             },
-            Of::Uia { happened, .. } => happened.clone(),
+            Of::Uia { happened, .. } => match *happened {
+                UiaForRules::Plain(kind) => Happened::Uia(kind),
+                UiaForRules::Notification { activity } => Happened::UiaNotification {
+                    activity: activity.to_owned(),
+                },
+            },
             Of::Followed { changed, .. } => Happened::UiaChange(*changed),
         }
     }
