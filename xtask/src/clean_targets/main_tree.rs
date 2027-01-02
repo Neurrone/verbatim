@@ -21,18 +21,20 @@
 //!
 //! A profile folder is a folder of `target`, or of a target triple's
 //! folder (one with a `CACHEDIR.TAG`), that holds cargo's `.cargo-lock`.
-//! Nothing is deleted while cargo builds in a profile folder (it holds the
-//! profile's locks) or an end-to-end run holds `target/e2e-run.lock`
-//! (`crates/verbatim-e2e/src/registry.rs`), or the command that runs several
-//! holds `target/e2e-batch.lock` between them
-//! (`crates/verbatim-e2e-commands/src/batch_lock.rs`); this command holds every one of
-//! them, without waiting, while it deletes, so a build started meanwhile
-//! waits for it.
+//! Nothing is deleted while the folder is in use ([`in_use`]). Its locks are
+//! cargo's in each profile folder, held while it builds there, an end-to-end
+//! run's, `target/e2e-run.lock` (`crates/verbatim-e2e/src/registry.rs`), and
+//! that of the command that runs several, `target/e2e-batch.lock`
+//! (`crates/verbatim-e2e-commands/src/batch_lock.rs`); this command takes every
+//! one of them, without waiting, and holds it while it deletes, so a build
+//! started meanwhile waits for it.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+
+use super::in_use::{self, Use};
 
 /// The lock files cargo keeps in each profile folder and holds while it
 /// builds there.
@@ -214,10 +216,17 @@ fn list_folder(folder: &Path) -> io::Result<Vec<Entry>> {
         .collect()
 }
 
-/// Takes, without waiting, every cargo lock of `profiles` and the
-/// end-to-end run's locks in `target`; the error names one held elsewhere.
-fn take_locks(target: &Path, profiles: &[Profile]) -> Result<Vec<File>, String> {
-    let paths = profiles
+/// Takes, without waiting, every cargo lock of the folder `target`'s profiles
+/// and the end-to-end run's locks in it, or names one held elsewhere.
+///
+/// # Errors
+///
+/// When the folder or a lock cannot be read.
+pub(super) fn lock(target: &Path) -> Result<Use, String> {
+    let selection = select(target, None, &mut list_folder)
+        .map_err(|error| format!("could not list {}: {error}", target.display()))?;
+    let paths = selection
+        .profiles
         .iter()
         .flat_map(|profile| CARGO_LOCKS.map(|lock| profile.path.join(lock)))
         .chain(RUN_LOCKS.map(|lock| target.join(lock)));
@@ -232,26 +241,17 @@ fn take_locks(target: &Path, profiles: &[Profile]) -> Result<Vec<File>, String> 
         match file.try_lock() {
             Ok(()) => held.push(file),
             Err(TryLockError::WouldBlock) => {
-                return Err(format!(
-                    "{} is held, by a cargo build or an end-to-end run",
+                return Ok(Use::InUse(format!(
+                    "in use, {} is held, by a cargo build or an end-to-end run",
                     path.display()
-                ));
+                )));
             }
             Err(TryLockError::Error(error)) => {
                 return Err(format!("could not lock {}: {error}", path.display()));
             }
         }
     }
-    Ok(held)
-}
-
-/// Takes, without waiting, the same locks for the folder `target` as
-/// [`clean`] does for the main checkout's; the error names one held
-/// elsewhere.
-pub(super) fn lock(target: &Path) -> Result<Vec<File>, String> {
-    let selection = select(target, None, &mut list_folder)
-        .map_err(|error| format!("could not list {}: {error}", target.display()))?;
-    take_locks(target, &selection.profiles)
+    Ok(Use::Free(held))
 }
 
 /// Clears, or with `dry_run` lists, the stale build output of the main
@@ -271,6 +271,13 @@ pub(super) fn clean(main: &Path, dry_run: bool) -> Result<(u64, bool), String> {
         }
         Err(error) => return Err(format!("could not read {}: {error}", target.display())),
     }
+    let _locks = match in_use::ask(&target)? {
+        Use::Free(locks) => locks,
+        Use::InUse(reason) => {
+            println!("kept {}: {reason}", target.display());
+            return Ok((0, true));
+        }
+    };
     let running = std::env::current_exe()
         .and_then(fs::canonicalize)
         .ok()
@@ -282,16 +289,6 @@ pub(super) fn clean(main: &Path, dry_run: bool) -> Result<(u64, bool), String> {
         });
     let selection = select(&target, running.as_deref(), &mut list_folder)
         .map_err(|error| format!("could not list {}: {error}", target.display()))?;
-    let _held = match take_locks(&target, &selection.profiles) {
-        Ok(held) => held,
-        Err(reason) => {
-            println!(
-                "kept {}: the main checkout's build output is in use, {reason}",
-                target.display()
-            );
-            return Ok((0, true));
-        }
-    };
     let mut others = 0;
     for (path, kept) in &selection.keep {
         match kept {
@@ -385,6 +382,7 @@ fn measure(path: &Path) -> io::Result<u64> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::fs::File;
 
     /// A listed tree: each folder's path, relative to `target`, with its
     /// entries, a name ending in `/` being a folder.

@@ -15,15 +15,21 @@
 //! folder is deleted, no worktree or branch is, and a `target` that is a
 //! link is left alone.
 //!
+//! A `target` in use, a worktree's or the main checkout's, is kept, and what
+//! uses it is printed ([`in_use`]); of the tests' folders, each in use is kept.
+//!
 //! With `--unused` it does none of this, and deletes from the `target` of the
 //! worktree it runs from the build output no usual command uses ([`unused`]).
 
+mod in_use;
 mod main_tree;
 mod unused;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+use in_use::Use;
 
 /// One worktree, as `git worktree list --porcelain` gives it.
 #[derive(Debug, PartialEq, Eq)]
@@ -313,37 +319,20 @@ fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
                     println!("{shown}: on main, no target folder");
                     continue;
                 }
-                let bytes = size(&target)
-                    .map_err(|error| format!("could not measure {}: {error}", target.display()))?;
-                if dry_run {
-                    println!("would delete {}: {}", target.display(), gigabytes(bytes));
-                    freed += bytes;
-                    continue;
-                }
-                match fs::remove_dir_all(&target) {
-                    Ok(()) => {
-                        println!("deleted {}: {}", target.display(), gigabytes(bytes));
-                        freed += bytes;
+                let _locks = match in_use::ask(&target)? {
+                    Use::Free(locks) => locks,
+                    Use::InUse(reason) => {
+                        println!("kept {}: {reason}", target.display());
+                        continue;
                     }
-                    Err(error) => {
-                        match size(&target) {
-                            Ok(left) => {
-                                println!(
-                                    "could not delete all of {} ({error}): {} freed, {} left",
-                                    target.display(),
-                                    gigabytes(bytes.saturating_sub(left)),
-                                    gigabytes(left)
-                                );
-                                freed += bytes.saturating_sub(left);
-                            }
-                            Err(measure) => println!(
-                                "could not delete all of {} ({error}), nor measure what is left ({measure})",
-                                target.display()
-                            ),
-                        }
-                        succeeded = false;
-                    }
+                };
+                let (bytes, deleted) = main_tree::delete(std::slice::from_ref(&target), dry_run)?;
+                if deleted {
+                    let verb = if dry_run { "would delete" } else { "deleted" };
+                    println!("{verb} {}: {}", target.display(), gigabytes(bytes));
                 }
+                freed += bytes;
+                succeeded &= deleted;
                 continue;
             }
         };
@@ -361,6 +350,7 @@ fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::git_tests::GitRepository;
+    use std::fs::File;
 
     /// Each option is known, in any order and once; anything else is
     /// refused.
@@ -560,6 +550,68 @@ prunable gitdir file points to non-existent location
             fs::read_to_string(elsewhere.join("built")).expect("the junction's folder survives"),
             "1234"
         );
+    }
+
+    /// The `target` of a worktree whose work is on main is kept while a build
+    /// holds its lock, and while a program inside it runs, and so is the main
+    /// checkout's; once neither is so, each is cleaned.
+    #[test]
+    fn a_target_in_use_is_kept() {
+        let temp = verbatim_test_temp::TempFolder::new("xtask-clean-targets-in-use");
+        let root = temp.path().join("main");
+        fs::create_dir_all(&root).expect("make the repository's folder");
+        let repository = GitRepository::new(&root, "main");
+        repository.commit("base");
+        let tree = |name: &str| temp.path().join(name);
+        for name in ["building", "running"] {
+            let path = tree(name).to_string_lossy().into_owned();
+            repository.git(&["worktree", "add", "--quiet", "--detach", &path]);
+        }
+        let built = |name: &str| tree(name).join("target/debug/sounds/a.wav");
+        for name in ["main", "building", "running"] {
+            temp.write(&format!("{name}/target/debug/sounds/a.wav"), "1234");
+            temp.write(&format!("{name}/target/debug/.cargo-lock"), "");
+        }
+        // A program that runs until its input ends.
+        let start = |name: &str| {
+            let sort = Path::new(&std::env::var_os("SystemRoot").expect("Windows' folder"))
+                .join("System32/sort.exe");
+            let program = tree(name).join("target/debug/reader.exe");
+            fs::copy(sort, &program).expect("copy a program");
+            Command::new(program)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .expect("start the program")
+        };
+        let programs = [start("main"), start("running")];
+        let lock = File::options()
+            .write(true)
+            .open(tree("building").join("target/debug/.cargo-lock"))
+            .expect("open the lock");
+        lock.lock().expect("hold the lock");
+
+        for dry_run in [true, false] {
+            assert!(clean(&root, dry_run).expect("the cleaning runs"));
+            for name in ["main", "building", "running"] {
+                assert!(built(name).exists(), "{name} is in use");
+            }
+        }
+        match in_use::ask(&tree("running").join("target")).expect("the processes are read") {
+            Use::InUse(reason) => assert!(reason.contains("reader.exe"), "{reason}"),
+            free @ Use::Free(_) => panic!("{free:?}"),
+        }
+
+        drop(lock);
+        for mut program in programs {
+            // Waiting closes its input first.
+            program.wait().expect("the program ends");
+        }
+        assert!(clean(&root, false).expect("the cleaning runs"));
+        assert!(!built("main").exists());
+        for name in ["building", "running"] {
+            assert!(!tree(name).join("target").exists(), "{name}");
+        }
     }
 
     /// A worktree whose folder is a link to the main worktree's, or to the

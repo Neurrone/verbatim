@@ -162,7 +162,7 @@ fn uncommitted(root: &Path) -> Result<Vec<String>, String> {
 }
 
 /// `files` on one line: the first ten, and how many more there are.
-fn shortened(files: &[String]) -> String {
+pub(crate) fn shortened(files: &[String]) -> String {
     const SHOWN: usize = 10;
     match files.split_at_checked(SHOWN) {
         Some((shown, more)) if !more.is_empty() => {

@@ -12,10 +12,8 @@
 //!   ([`incremental`]).
 //!
 //! It deletes nothing when a command fails or its output cannot be read,
-//! and nothing while a cargo build or an end-to-end run holds one of the
-//! locks the main checkout's cleaning takes ([`main_tree::lock`]), which it
-//! holds while it deletes. A running test holds none of them, so nothing may
-//! run there either. A `target` with a link in the place of one of those
+//! and nothing while the `target` is in use ([`in_use`]), whose locks it holds
+//! while it deletes. A `target` with a link in the place of one of those
 //! folders is refused.
 //!
 //! It cannot hold them while cargo runs, so another build could write there
@@ -39,6 +37,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use super::in_use::{self, Use};
 use super::main_tree;
 
 /// The units the usual commands use, by their folders in `build`: the crate
@@ -94,7 +93,10 @@ fn clean(
     }
     let before = written(&debug).map_err(read)?;
     let used = ask(&build).map_err(|error| format!("nothing deleted: {error}"))?;
-    let _held = main_tree::lock(target).map_err(|error| format!("nothing deleted: {error}"))?;
+    let _locks = match in_use::ask(target) {
+        Ok(Use::Free(locks)) => locks,
+        Ok(Use::InUse(reason)) | Err(reason) => return Err(format!("nothing deleted: {reason}")),
+    };
     let choice = choose(&debug, running, &before, &used).map_err(read)?;
 
     let verb = if dry_run { "would delete" } else { "deleted" };
