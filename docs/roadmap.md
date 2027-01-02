@@ -328,7 +328,7 @@ The lock and logon screens and the secure desktop. Their placement is Dickson's.
 Verbatim speaks within a few seconds however it starts, is replaced, restarts or ends, and tells the user when it gives up.
 
 - Depends on: recovery from hung programs, whose ending of a hung reader it uses; and the installed copy and secure screens, since some of its cases are best tried with an installed Verbatim.
-- Exit: every item checked or ruled, and its four live runs made.
+- Exit: every item checked or ruled, and its three live runs made.
 - [Starting, restarting and ending](roadmap/starting-and-ending.md).
 
 ### Office: the second set and small applications

@@ -25,6 +25,7 @@ The guardian restarts Core after a crash, but one that repeats ends Verbatim at 
 
 Built before review, apart from the rest of this file ([the order](../roadmap.md#recovery-from-hung-programs)).
 
+- [ ] The readers get one second to leave once Core is gone, at an exit, a restart and a replacement alike. Today one stuck in a call into a hung program holds the next Core, and the next start, for up to 23.5 seconds. Nobody waits for its answers then (`GenerationWait::after_exit`, `crates/verbatim-guardian/src/run/generations.rs`). Verbatim is started again beside a hung program, in front and behind, before the change and after it, with the time to the first speech.
 - [ ] First of the items on floods: the event rates real applications reach measured (a terminal's output, bursts of notifications), then a flood of about 10,000 UI Automation events a second, which stops UI Automation's delivery thread in the receiving process, detected in the listener and in an outpost, and the stuck process replaced, since the fault holds that process alone. What happens while the flood goes on is the design's to settle.
   - Measured on 2026-12-29, one run: of 5,000 notifications at about 25,000 a second the listener heard 243, then no UI Automation event for the rest of the run, so none of its 4 focuses was spoken. The busiest moment of any recording is 7,300 events a second, for 15.6 ms.
 - [ ] A UI Automation call cannot be cancelled (`CoCancelCall` ends none), so the readers keep abandonment and Core's due time.

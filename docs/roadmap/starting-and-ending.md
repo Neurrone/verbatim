@@ -4,11 +4,10 @@ Verbatim speaks within a few seconds however it starts, is replaced, restarts or
 
 Rules: [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), [containment](../../books/dev/src/explanation/design/containment.md), [the security model](../design/security-model.md) and [the parity entry](../parity/system.md), "Replacing a running instance".
 
-Each item was found by reading the code, and none has been met by a user. The four runs under Verification come first, since they show what is so.
+Each item was found by reading the code, and none has been met by a user. The three runs under Verification come first, since they show what is so.
 
 ## The work
 
-- [ ] The readers get one second to leave once Core is gone, at an exit, a restart and a replacement alike. Today one stuck in a call into a hung program holds the next Core, and the next start, for up to 23.5 seconds. Nobody waits for its answers then (`GenerationWait::after_exit`, `crates/verbatim-guardian/src/run/generations.rs`).
 - [ ] The start does not wait for both spare outposts before it reads the focus: for one, or for two seconds, as NVDA's wait ends. One that is slow gives the start sound and then nothing until the focus moves (`crates/deterministic/verbatim-core/src/machinery/reducer/readiness.rs`).
 - [ ] When the listener fails to start several times in a row, Core says by speech that it cannot tell what changes on the screen. Today it is tried for ever, up to 30 seconds apart, and only the log says so. NVDA has no such message.
 - [ ] A control pipe that cannot be made, or whose wait fails, never stops or ends Core, which runs without it and says so in the log; the pipe is named for its session and user; and a client checks the server it reaches (C2 of the security model). Today a second signed-in user of Verbatim hears nothing. The end-to-end suite, which tells a failed start by that failure, gets another sign. Test: Verbatim starts and speaks while another session holds the old pipe name and while a Low-integrity process holds every pipe name it can create, and a client refuses a server that is not Verbatim.
@@ -28,12 +27,11 @@ Live, before the build and again after it:
 
 - A sign-out with unsaved text in two programs, one started after Verbatim, then cancelled: whether the question is spoken and whether Verbatim still runs. The same with NVDA.
 - Verbatim started as administrator over an ordinary one.
-- Verbatim started again beside a hung program, in front and behind, with the time to the first speech.
 - Two signed-in users, each with Verbatim.
 
 ## Exit
 
-- Every item checked or ruled, each difference from NVDA with its parity entry, and the four runs made.
+- Every item checked or ruled, each difference from NVDA with its parity entry, and the three runs made.
 
 ## Progress
 
