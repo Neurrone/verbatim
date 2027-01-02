@@ -36,8 +36,9 @@
 //! Before the plan, `check` writes `target/map/<crate>.txt` for every crate
 //! (`xtask/src/map.rs`), which the builder agent reads before searching.
 //!
-//! At its end it names the tests that did not run, as those that read a recording
-//! still awaited (`xtask/src/not_run.rs`).
+//! At its end it names what it did not check: the tests that did not run, as
+//! those that read a recording still awaited (`xtask/src/not_run.rs`), and, as
+//! its last line, the files that are not committed ([`uncommitted`]).
 //!
 //! `cargo xtask check --commit <commit>` prints the plan for the files
 //! that one commit changed, read against the working tree, and runs
@@ -93,9 +94,46 @@ pub fn run(rest: &[String]) -> ExitCode {
         eprintln!("usage: cargo xtask check [--base <commit> | --commit <commit>]");
         return ExitCode::from(2);
     };
+    let root = crate::workspace_root();
+    let ended = plan_and_run(root, &change);
+    if matches!(change, Change::Branch(_)) {
+        match uncommitted(root) {
+            Ok(files) if files.is_empty() => {}
+            Ok(files) => println!(
+                "xtask check: not committed, so a push leaves them out ({}): {}",
+                files.len(),
+                shortened(&files)
+            ),
+            Err(error) => {
+                println!("xtask check: which files are not committed is unknown: {error}");
+            }
+        }
+    }
+    ended
+}
+
+/// The files with changes that no commit holds, which the check tests and a
+/// push leaves out: staged or not, and untracked ones git does not ignore.
+fn uncommitted(root: &Path) -> Result<Vec<String>, String> {
+    changed_since(root, "HEAD")
+}
+
+/// `files` on one line: the first ten, and how many more there are.
+fn shortened(files: &[String]) -> String {
+    const SHOWN: usize = 10;
+    match files.split_at_checked(SHOWN) {
+        Some((shown, more)) if !more.is_empty() => {
+            format!("{} and {} more", shown.join(", "), more.len())
+        }
+        _ => files.join(", "),
+    }
+}
+
+/// Plans for `change` in the workspace at `root`, and runs the plan, or only
+/// prints one commit's.
+fn plan_and_run(root: &Path, change: &Change<'_>) -> ExitCode {
     let only_plan = matches!(change, Change::Commit(_));
     let started = Instant::now();
-    let root = crate::workspace_root();
     if !only_plan {
         match crate::map::write_maps(root) {
             Ok(written) => println!(
@@ -130,7 +168,7 @@ pub fn run(rest: &[String]) -> ExitCode {
                 .filter(|file| !file.is_empty()),
         );
         let reads = reach::reads(&workspace, &reach::sources(root, &workspace)?, &known);
-        let settled = settled(root, &change, &workspace, &changed)?;
+        let settled = settled(root, change, &workspace, &changed)?;
         let plan = reach::plan(&workspace, &reads, &changed, &settled);
         Ok((plan, workspace))
     });
@@ -525,6 +563,19 @@ mod tests {
         );
     }
 
+    /// Ten files are all named, and of more the rest are counted.
+    #[test]
+    fn a_long_list_of_files_is_cut_and_counted() {
+        let files = |count: usize| -> Vec<String> {
+            (1..=count).map(|number| number.to_string()).collect()
+        };
+        assert_eq!(shortened(&files(10)), "1, 2, 3, 4, 5, 6, 7, 8, 9, 10");
+        assert_eq!(
+            shortened(&files(12)),
+            "1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more"
+        );
+    }
+
     /// A program has no doctests, and a change that reaches no package runs
     /// no step.
     #[test]
@@ -541,8 +592,9 @@ mod tests {
 
     /// The change is the committed, staged, unstaged and untracked files
     /// since the merge base, a rename under both names, and no ignored
-    /// file, nor a file changed only on the base's side; a commit's are its
-    /// own alone.
+    /// file, nor a file changed only on the base's side; those not committed
+    /// are the same without the branch's commits, and a commit's are its own
+    /// alone.
     #[test]
     fn the_changed_files_are_everything_since_the_merge_base_but_the_ignored() {
         let temp = verbatim_test_temp::TempFolder::new("xtask-check-changed");
@@ -578,6 +630,10 @@ mod tests {
                 "sub/dir.rs",
                 "untracked.rs",
             ]
+        );
+        assert_eq!(
+            uncommitted(&temp).expect("git answers"),
+            ["a.rs", "staged.rs", "sub/dir.rs", "untracked.rs"]
         );
         assert_eq!(
             commit_files(&temp, "HEAD").expect("git answers"),
