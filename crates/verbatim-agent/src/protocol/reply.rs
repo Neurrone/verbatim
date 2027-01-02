@@ -253,7 +253,7 @@ pub enum ReplyPayload {
 /// What [`Request::KillProcess`](super::request::Request::KillProcess) ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KillReach {
-    /// A launch's process with everything in its job; any other process
+    /// A launch's process with everything in its job; a process one started,
     /// alone.
     Job,
     /// The process alone, a launch's job left running.

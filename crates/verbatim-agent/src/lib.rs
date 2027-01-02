@@ -30,7 +30,7 @@
 //!
 //! - The agent's protocol is versioned apart from the control plane's, and `Hello` must come first and is refused on any version mismatch.
 //! - A pid in the agent's protocol is a raw OS process id naming a process a test drives, not a `verbatim_model::Pid`.
-//! - A process is ended only through the handles kept from its launch, never by image name, and a pid the agent holds no launch for is reported exited and never opened, since it may name another process by then.
+//! - A process is killed, crashed or suspended only once a handle to it has shown it to be in the job of a program the agent launched (`process/launched.rs`), and through that handle or the one kept from its launch, never by image name. Any other is refused, since a pid may name another process by then. A process a connection holds still is resumed as the connection ends.
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A test-only crate, which may panic as test code does.

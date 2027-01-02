@@ -15,7 +15,7 @@ use verbatim_model::Pid;
 
 use super::*;
 use crate::process::test_child::{self, Role};
-use crate::process::test_launch::launching;
+use crate::process::test_launch::{TestLaunch, launching};
 use crate::protocol::{Frame, KillOutcome, KillReach, ProcessState, RequestEnvelope};
 
 /// Starts an agent listening on an ephemeral loopback port, pointed at
@@ -454,4 +454,31 @@ fn tunnel_reaches_a_real_control_plane() {
 
     drop(control_client);
     drop(control_plane);
+}
+
+/// A process that a connection held still runs again once the connection ends,
+/// as a test process's does when it is killed.
+#[test]
+fn a_process_held_still_runs_again_once_its_connection_ends() {
+    let (pid, _launching) = TestLaunch::of(
+        test_child::exe().to_str().expect("a UTF-8 path"),
+        &test_child::ARGUMENTS,
+    )
+    .variables(test_child::environment(Role::ReadsLine))
+    .stdin_piped()
+    .start();
+    let mut client = TestClient::greeted();
+    assert_eq!(
+        client.request(Request::SuspendProcess { pid }),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Killed(KillOutcome::Terminated),
+        }
+    );
+    test_child::write_stdin(pid, "done\r\n").expect("writes to the child's stdin");
+    drop(client);
+    assert_eq!(
+        process::wait_for_exit(pid, Duration::from_secs(10)).expect("waits"),
+        ProcessState::Exited { exit_code: Some(0) }
+    );
 }

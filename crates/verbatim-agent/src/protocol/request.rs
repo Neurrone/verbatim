@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 59;
+pub const AGENT_PROTOCOL_VERSION: u32 = 60;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,10 +31,10 @@ pub enum Request {
         /// The highest protocol version the client speaks.
         protocol_version: u32,
     },
-    /// Spawns a process via `std::process::Command`, inheriting the
-    /// agent's own interactive session — the reason this request exists at
-    /// all rather than something `WinRM` or PowerShell Direct could do.
-    /// Stdio is inherited (not captured) unless `stderr_to` is set.
+    /// Starts a process with `CreateProcessW` in the agent's own interactive
+    /// session — the reason this request exists at all rather than something
+    /// `WinRM` or PowerShell Direct could do. It inherits none of the agent's
+    /// handles but the file of `stderr_to` and the pipe of `stdin_piped`.
     LaunchProcess {
         /// The executable to run.
         command: String,
@@ -108,7 +108,9 @@ pub enum Request {
         /// As [`Request::LaunchProcess`]'s.
         stderr_to: Option<String>,
     },
-    /// Terminates a process by pid.
+    /// Terminates a process by pid. Refused, as `CrashProcess` and
+    /// `SuspendProcess` are, for a process that is not in the job of a program
+    /// the agent launched.
     KillProcess {
         /// The OS process id, as returned by a prior
         /// [`ReplyPayload::Launched`](super::reply::ReplyPayload::Launched).
@@ -127,14 +129,15 @@ pub enum Request {
         pid: u32,
     },
     /// Suspends every thread a process has, by pid, so that it hears and
-    /// answers nothing until it is ended or resumed. Answered as
+    /// answers nothing until it is ended or resumed, which the end of this
+    /// connection does too. Answered as
     /// `CrashProcess` is.
     SuspendProcess {
         /// The OS process id.
         pid: u32,
     },
     /// Resumes every thread of a process that `SuspendProcess` suspended
-    /// once. Answered as it is, once a process with windows has taken in that
+    /// once on this connection; refused for any other. Answered as it is, once a process with windows has taken in that
     /// it lost the foreground meanwhile, if it did.
     ResumeProcess {
         /// The OS process id.

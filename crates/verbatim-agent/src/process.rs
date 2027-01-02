@@ -6,8 +6,9 @@
 //! a process a non-interactive window station that can never host a
 //! screen reader test.
 //!
-//! Lookups and termination operate on raw OS pids, so a caller can query
-//! or kill a process this agent did not itself spawn. The agent also keeps
+//! Lookups operate on raw OS pids, so a caller can query a process this agent
+//! did not itself spawn. Ending, crashing and suspending take only a process
+//! shown to be in a launched job ([`launched`]). The agent also keeps
 //! the handle of every child it launched for as long as it keeps the
 //! child's entry: without a handle, an exited process's object, and with it
 //! the exit code, is gone the moment it exits, and the held handle keeps
@@ -21,11 +22,13 @@
 //! otherwise killed while the program it started keeps running. Every
 //! process in the job is watched as it joins and exits ([`crate::jobs`]).
 //!
-//! Nothing here ends a process by its image name: a process is ended by
-//! its id, and a launched child's by the handle the agent holds.
+//! Nothing here ends a process by its image name: a launched child is ended
+//! by the handle the agent holds, and something it started by the handle that
+//! showed it to be in the child's job.
 
 mod crashing;
 mod ending;
+mod launched;
 mod launching;
 /// The program a test launches: this test binary, in a role.
 #[cfg(test)]
@@ -59,11 +62,12 @@ use windows::Win32::System::Threading::{
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::protocol::ProcessState;
-pub use crashing::{crash, resume_all, suspend};
-pub(crate) use ending::in_launched_job;
+pub use crashing::crash;
+pub(crate) use crashing::{Suspended, suspend};
 pub use ending::{
     child_processes, end_launch, end_launched, end_launched_process, kill, wait_until_job_empty,
 };
+pub(crate) use launched::in_launched_job;
 pub use launching::launch;
 
 /// Keeps `handles` open with the launch of `pid`, for as long as its entry

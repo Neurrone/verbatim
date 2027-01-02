@@ -11,19 +11,20 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::JobObjects::TerminateJobObject;
 use windows::Win32::System::Threading::{
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
-    WaitForSingleObject,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 
-use super::{LAUNCHED, already_exited, close, exe_file_name, job_has_processes, open_process};
+use super::launched::{Found, LaunchedProcess, find, find_to};
+use super::{LAUNCHED, already_exited, close, exe_file_name, job_has_processes};
 use crate::protocol::{
     KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd, ProcessExit, ProcessInfo,
 };
 
-/// Terminates `pid`. For a child [`launch`](super::launching::launch) started, everything in its job
+/// Terminates `pid`, a process the run started ([`LaunchedProcess`]). For a child [`launch`](super::launching::launch) started, everything in its job
 /// ends with it, including what it started, whatever their names; it is
 /// reported [`KillOutcome::AlreadyExited`] when the child itself had already
-/// exited, even if something it started was still running. Two distinct "already gone" cases are both reported
+/// exited, even if something it started was still running. Something a child
+/// started ends alone, whatever `reach` says. Two distinct "already gone" cases are both reported
 /// as [`KillOutcome::AlreadyExited`] rather than an error — the tolerance
 /// the harness needs when a test's own cleanup races the target's
 /// normal exit: a pid that names no process, and a pid that opens
@@ -34,8 +35,8 @@ use crate::protocol::{
 ///
 /// # Errors
 ///
-/// Returns an error if the process exists but cannot be opened, or is still
-/// running but `TerminateProcess` itself fails for a reason other than the
+/// Returns an error if the process exists but cannot be opened, is in no
+/// launched job, or is still running but `TerminateProcess` itself fails for a reason other than the
 /// exit race above.
 pub fn kill(pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
     {
@@ -78,7 +79,21 @@ pub fn kill(pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
             });
         }
     }
-    kill_opened(pid)
+    let Some(process) = find_to("killed", pid, PROCESS_TERMINATE)? else {
+        return Ok(KillOutcome::AlreadyExited);
+    };
+    terminate(&process)
+}
+
+/// Terminates `process` alone.
+fn terminate(process: &LaunchedProcess) -> io::Result<KillOutcome> {
+    // SAFETY: the handle is open while `process` is held; without terminate
+    // access the call fails.
+    match unsafe { TerminateProcess(process.handle(), 1) } {
+        Ok(()) => Ok(KillOutcome::Terminated),
+        Err(_) if process.has_exited() => Ok(KillOutcome::AlreadyExited),
+        Err(error) => Err(io::Error::other(error)),
+    }
 }
 
 /// Ends launch `pid` at cleanup ([`crate::protocol::Request::EndLaunch`]):
@@ -130,24 +145,6 @@ fn wait_on(handle: HANDLE, timeout: Duration) -> io::Result<bool> {
     }
 }
 
-/// Terminates `pid`, which this agent did not launch, opening it afresh.
-fn kill_opened(pid: u32) -> io::Result<KillOutcome> {
-    let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
-    let Some(process) = open_process(pid, access)? else {
-        return Ok(KillOutcome::AlreadyExited);
-    };
-    let handle = HANDLE(process.as_raw_handle());
-    if already_exited(handle) {
-        return Ok(KillOutcome::AlreadyExited);
-    }
-    // SAFETY: `handle` is open with terminate access until `process` drops.
-    match unsafe { TerminateProcess(handle, 1) } {
-        Ok(()) => Ok(KillOutcome::Terminated),
-        Err(_) if already_exited(handle) => Ok(KillOutcome::AlreadyExited),
-        Err(error) => Err(io::Error::other(error)),
-    }
-}
-
 /// The processes whose parent is `pid`, with their image names.
 ///
 /// # Errors
@@ -178,67 +175,25 @@ pub fn child_processes(pid: u32) -> io::Result<Vec<ProcessInfo>> {
     Ok(children)
 }
 
-/// Whether process `pid` is in the job of a child [`launch`](super::launching::launch) started: one
-/// of the agent's own launches, or something one of them started. A process
-/// that cannot be opened is in none, whatever the cause: each caller then
-/// leaves it alone, or counts its window as foreign.
-pub(crate) fn in_launched_job(pid: u32) -> bool {
-    open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION).is_ok_and(|process| {
-        process.is_some_and(|process| held_in_launched_job(HANDLE(process.as_raw_handle())))
-    })
-}
-
-/// Whether the process `process`, open with at least limited query access,
-/// is in the job of a child [`launch`](super::launching::launch) started.
-fn held_in_launched_job(process: HANDLE) -> bool {
-    let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
-    launched.values().any(|entry| {
-        let mut result = windows::core::BOOL(0);
-        // SAFETY: both handles are open for the call; `result` is a local.
-        unsafe {
-            windows::Win32::System::JobObjects::IsProcessInJob(
-                process,
-                Some(HANDLE(entry.job.as_raw_handle())),
-                &raw mut result,
-            )
-        }
-        .is_ok_and(|()| result.as_bool())
-    })
-}
-
 /// Ends process `pid` alone, and waits up to `timeout` for it to go, when
 /// it is in the job of a child [`launch`](super::launching::launch) started
 /// ([`crate::protocol::Request::EndLaunchedProcess`]): a process the run
 /// started, which a window left open at cleanup can name. One in no such
 /// job, such as the owner's own Notepad or the desktop's `explorer.exe`,
-/// is [`LaunchedProcessEnd::NotLaunched`] and left running. The process is
-/// opened once, and that handle is both checked against the jobs and
-/// ended, so a pid Windows has given another process since is judged as
-/// that process.
+/// is [`LaunchedProcessEnd::NotLaunched`] and left running.
 ///
 /// # Errors
 ///
 /// Returns an error if the process exists but cannot be opened, or the
 /// termination or the wait fails.
 pub fn end_launched_process(pid: u32, timeout: Duration) -> io::Result<LaunchedProcessEnd> {
-    let access = PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
-    let Some(process) = open_process(pid, access)? else {
-        return Ok(LaunchedProcessEnd::Exited);
+    let process = match find(pid, PROCESS_TERMINATE | PROCESS_SYNCHRONIZE)? {
+        Found::Gone => return Ok(LaunchedProcessEnd::Exited),
+        Found::NotLaunched => return Ok(LaunchedProcessEnd::NotLaunched),
+        Found::Launched(process) => process,
     };
-    let handle = HANDLE(process.as_raw_handle());
-    if !held_in_launched_job(handle) {
-        return Ok(LaunchedProcessEnd::NotLaunched);
-    }
-    if already_exited(handle) {
-        return Ok(LaunchedProcessEnd::Exited);
-    }
-    // SAFETY: `handle` is open with terminate access until `process` drops.
-    if let Err(error) = unsafe { TerminateProcess(handle, 1) }
-        && !already_exited(handle)
-    {
-        return Err(io::Error::other(error));
-    }
-    Ok(if wait_on(handle, timeout)? {
+    terminate(&process)?;
+    Ok(if wait_on(process.handle(), timeout)? {
         LaunchedProcessEnd::Ended
     } else {
         LaunchedProcessEnd::StillRunning
@@ -542,6 +497,35 @@ mod tests {
         assert_eq!(own.try_wait().expect("reads"), None);
         own.kill().expect("the test ends its own process");
         own.wait().expect("waits");
+    }
+
+    /// Killing, crashing and suspending refuse a process that is in no job of
+    /// the agent's, and leave it running: here one the test started itself.
+    #[test]
+    fn a_process_the_agent_did_not_launch_is_not_killed_crashed_or_suspended() {
+        let _alone = launching_alone();
+        for act in [
+            |pid| kill(pid, KillReach::Job).is_err(),
+            |pid| kill(pid, KillReach::ProcessAlone).is_err(),
+            |pid| crate::process::crash(pid).is_err(),
+            |pid| crate::process::suspend(pid).is_err(),
+        ] {
+            let mut own = std::process::Command::new(test_child::exe())
+                .args(test_child::ARGUMENTS)
+                .envs(test_child::environment(Role::ReadsLine))
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .expect("a child starts");
+            let refused = act(own.id());
+            // It exits by itself once its input closes, unless it was ended or
+            // still is suspended.
+            drop(own.stdin.take());
+            let ended = wait_for_exit(own.id(), WAIT).expect("waits");
+            let _ = own.kill();
+            own.wait().expect("the child ends");
+            assert!(refused, "the act was not refused");
+            assert_eq!(ended, ProcessState::Exited { exit_code: Some(0) });
+        }
     }
 
     #[test]

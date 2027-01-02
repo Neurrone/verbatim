@@ -253,7 +253,6 @@ fn set_standard_handles(
     }
 }
 
-/// `text` as UTF-16, nul-terminated.
 /// A process's attribute list naming the only handles it inherits
 /// (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), or no list for a process that
 /// inherits none. Deleted on drop.

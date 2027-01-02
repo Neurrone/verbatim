@@ -170,7 +170,11 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
             })
             .map(|(offset, element)| ReplyPayload::CaretOffset { offset, element }),
         Request::FocusNamed { name, timeout_us } => {
-            let still = connection.still.clone();
+            let still: Vec<u32> = connection
+                .still
+                .iter()
+                .map(process::Suspended::pid)
+                .collect();
             connection
                 .follower()
                 .and_then(|follower| {

@@ -31,7 +31,9 @@ const FOREGROUND_LOSS_TIMEOUT: Duration = Duration::from_secs(5);
 /// ends, it releases those keys, the last pressed first, so a test or
 /// capture that failed with a modifier held never leaves it down, and ends
 /// the watch of its scenario's windows
-/// ([`scenario_windows::connection_ended`]). Its holds of the scenario's
+/// ([`scenario_windows::connection_ended`]). First of all it resumes the
+/// processes it held still, so that a program never stays frozen after the
+/// test that froze it. Its holds of the scenario's
 /// windows ([`Holds`]), taken at its first Verbatim launch, drop after
 /// that, on the connection's thread, which may block.
 pub(super) struct Connection {
@@ -42,7 +44,7 @@ pub(super) struct Connection {
     /// start.
     pub(super) follower: Option<Follower>,
     /// The processes it suspended and has not resumed.
-    pub(super) still: Vec<u32>,
+    pub(super) still: Vec<process::Suspended>,
 }
 
 impl Connection {
@@ -58,15 +60,23 @@ impl Connection {
 
     /// Suspends process `pid` until [`Self::let_run`].
     pub(super) fn hold_still(&mut self, pid: u32) -> io::Result<KillOutcome> {
-        self.still.push(pid);
-        process::suspend(pid)
+        Ok(match process::suspend(pid)? {
+            Some(suspended) => {
+                self.still.push(suspended);
+                KillOutcome::Terminated
+            }
+            None => KillOutcome::AlreadyExited,
+        })
     }
 
-    /// Resumes process `pid`, and returns once it has taken in what became of
+    /// Resumes process `pid`, which this connection suspended, and returns once it has taken in what became of
     /// the foreground meanwhile.
     pub(super) fn let_run(&mut self, pid: u32) -> io::Result<KillOutcome> {
-        self.still.retain(|still| *still != pid);
-        let outcome = process::resume_all(pid)?;
+        let held = self.still.iter().position(|still| still.pid() == pid);
+        let held = held.ok_or_else(|| {
+            io::Error::other(format!("this connection did not suspend process {pid}"))
+        })?;
+        let outcome = self.still.remove(held).resume()?;
         await_lost_foreground(pid, FOREGROUND_LOSS_TIMEOUT)?;
         Ok(outcome)
     }
@@ -74,6 +84,21 @@ impl Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        for still in self.still.drain(..) {
+            let pid = still.pid();
+            match still.resume() {
+                Ok(KillOutcome::Terminated) => {
+                    warn!(
+                        pid,
+                        "a process the connection held still was resumed as it ended"
+                    );
+                }
+                Ok(KillOutcome::AlreadyExited) => {}
+                Err(error) => {
+                    warn!(pid, %error, "a process the connection held still could not be resumed");
+                }
+            }
+        }
         for (name, key) in self.held.drain(..).rev() {
             match super::input::inject_transition(key, true, None) {
                 Ok(()) => warn!(
