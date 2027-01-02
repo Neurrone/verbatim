@@ -206,13 +206,13 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
     assert_eq!(
         chosen_told(
             NearWindow::Of(&window("RichEditD2DPT")),
-            Some(&field),
+            &field,
             none.on(None)
         ),
         Some(edit)
     );
     assert_eq!(
-        chosen_told(NearWindow::None, Some(&field), none.on(None)),
+        chosen_told(NearWindow::None, &field, none.on(None)),
         Some(edit)
     );
     let progress = cached(Role::ProgressBar, false);
@@ -220,19 +220,14 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
     assert_eq!(
         chosen_told(
             NearWindow::Of(&window("msctls_progress32")),
-            Some(&progress),
+            &progress,
             none.on(None)
         ),
         Some(bar)
     );
-    // An MSAA tell caches nothing, and a walk that failed names no window.
-    let msaa = window("SysTreeView32");
+    // A walk that failed names no window.
     assert_eq!(
-        chosen_told(NearWindow::Of(&msaa), None, none.on(None)),
-        Some(Judged::UNREAD)
-    );
-    assert_eq!(
-        chosen_told(NearWindow::NotFound, Some(&field), none.on(None)),
+        chosen_told(NearWindow::NotFound, &field, none.on(None)),
         Some(Judged::UNREAD)
     );
 }
@@ -266,7 +261,7 @@ fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
     for id in kind.entry().cached {
         let id = id.id();
         let told = reading(&heard, id, Err(AppFailure::TimedOut));
-        let judged = chosen_told(NearWindow::None, Some(&facts(&told)), none.on(None));
+        let judged = chosen_told(NearWindow::None, &facts(&told), none.on(None));
         assert_eq!(judged.is_none(), given_up(id), "{id:?}");
     }
 }
@@ -310,11 +305,7 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
             &cached(role, text),
         );
         assert_eq!(told.expect("each cached"), focus, "{class}");
-        let told = chosen_told(
-            NearWindow::Of(&window(class)),
-            Some(&cached(role, text)),
-            seen_by,
-        );
+        let told = chosen_told(NearWindow::Of(&window(class)), &cached(role, text), seen_by);
         assert_eq!(told, Some(Judged::chosen(kind)), "{class}");
     }
 }

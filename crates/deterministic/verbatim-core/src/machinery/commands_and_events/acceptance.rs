@@ -523,29 +523,22 @@ mod tests {
             Changed::Suggestions,
             Changed::ItemStatus,
         ];
-        let changes = changes.map(|change| (EventKind::UiaPropertyChanged, Some(change)));
-        let kinds = EVENT_KINDS.iter().map(|kind| (*kind, None));
-        for (kind, change) in kinds.chain(changes) {
-            let Some(event) = Named::tested(kind, change) else {
-                continue;
-            };
+        let changes = changes.map(Named::of_change);
+        let kinds = EVENT_KINDS.iter().filter_map(|kind| Named::tested(*kind));
+        for event in kinds.chain(changes) {
             let expected = match event.text() {
                 "valueChange" => Acceptance::Accepted(Why::BackgroundProgress),
                 "hide" | "show" => Acceptance::Refused(WhyNot::Never),
                 "menuEnd" | "switchEnd" | "desktopSwitch" => Acceptance::Accepted(Why::AnyWindow),
                 _ => Acceptance::Refused(WhyNot::Unrelated),
             };
-            assert_eq!(
-                accept(event, Some(&facts), true),
-                expected,
-                "{kind:?} {change:?}"
-            );
+            assert_eq!(accept(event, Some(&facts), true), expected, "{event:?}");
         }
     }
 
     #[test]
     fn an_untested_kind_is_accepted_from_a_background_window() {
-        let event = Named::tested(EventKind::UiaNotification, None);
+        let event = Named::tested(EventKind::UiaNotification);
         assert_eq!(
             accept(event, Some(&background("Button")), false),
             Acceptance::Accepted(Why::Untested)

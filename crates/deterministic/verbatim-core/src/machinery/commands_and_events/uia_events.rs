@@ -20,6 +20,7 @@ use verbatim_rule_types::ProgramName;
 use self::other::Other;
 use super::event::{EventElement, EventObject, HungWindow, SourceEvent, ToldIn};
 use super::event_data::On;
+use super::event_names::Named;
 use crate::machinery::focus::{FocusHandle, FocusView, WhichControl};
 use crate::machinery::reducer::{Decision, Defect, Dropped};
 
@@ -488,6 +489,15 @@ impl UiaFollowedEvent {
         match self.said {
             Followed::Property(changed, _) => Some(changed),
             Followed::Text | Followed::Caret => None,
+        }
+    }
+
+    /// NVDA's name for it.
+    pub(in crate::machinery) const fn named(&self) -> Named {
+        match self.said {
+            Followed::Property(changed, _) => Named::of_change(changed),
+            Followed::Text => Named::TextChange,
+            Followed::Caret => Named::Caret,
         }
     }
 

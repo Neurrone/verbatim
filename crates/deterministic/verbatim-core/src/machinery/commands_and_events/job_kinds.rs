@@ -26,7 +26,7 @@ pub enum Teller {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Facts {
     /// NVDA's name for it.
-    pub(super) name: NameFrom,
+    pub(super) name: Named,
     /// Whether NVDA tests it by `shouldAcceptEvent` anywhere.
     pub(super) tested: bool,
     /// What its job is, which says the pump it asks for ([`JobKind::urgency`]).
@@ -42,15 +42,6 @@ pub(crate) enum Runs {
     ItsNames,
     /// None, though its name has some: it is not ported yet.
     NoneYet,
-}
-
-/// Where NVDA's name for an event comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NameFrom {
-    /// Its kind.
-    Name(Named),
-    /// The property whose change it tells ([`Named::of`]).
-    Property,
 }
 
 /// What the job of an event is to the jobs around it: which [`Kind`] it has.
@@ -80,8 +71,7 @@ impl Facts {
     #[expect(clippy::match_same_arms, reason = "a table has one row for each kind")]
     pub(crate) const fn of(kind: EventKind) -> Self {
         use JobKind::{Event, Focus};
-        use NameFrom::Name;
-        const fn tested(name: NameFrom, job: JobKind) -> Facts {
+        const fn tested(name: Named, job: JobKind) -> Facts {
             Facts {
                 name,
                 tested: true,
@@ -89,7 +79,7 @@ impl Facts {
                 runs: Runs::ItsNames,
             }
         }
-        const fn untested(name: NameFrom, job: JobKind) -> Facts {
+        const fn untested(name: Named, job: JobKind) -> Facts {
             Facts {
                 name,
                 tested: false,
@@ -106,100 +96,97 @@ impl Facts {
             }
         }
         match kind {
-            EventKind::MsaaFocus => tested(Name(Named::GainFocus), Focus),
-            EventKind::Foreground => tested(Name(Named::GainFocus), Event),
-            EventKind::MenuStart => tested(Name(Named::MenuStart), Event),
-            EventKind::MenuEnd => tested(Name(Named::MenuEnd), Event),
-            EventKind::PopupStart => tested(Name(Named::MenuStart), Event),
-            EventKind::PopupEnd => tested(Name(Named::MenuEnd), Event),
-            EventKind::SwitchEnd => tested(Name(Named::SwitchEnd), Event),
-            EventKind::ScrollingStart => tested(Name(Named::ScrollingStart), Event),
-            EventKind::DesktopSwitch => tested(Name(Named::DesktopSwitch), Event),
-            EventKind::Alert => tested(Name(Named::Alert), Event),
-            EventKind::NameChange => tested(Name(Named::Change(ChangedProperty::Name)), Event),
-            EventKind::ValueChange => tested(Name(Named::Change(ChangedProperty::Value)), Event),
-            EventKind::StateChange => tested(Name(Named::Change(ChangedProperty::States)), Event),
+            EventKind::MsaaFocus => tested(Named::GainFocus, Focus),
+            EventKind::Foreground => tested(Named::GainFocus, Event),
+            EventKind::MenuStart => tested(Named::MenuStart, Event),
+            EventKind::MenuEnd => tested(Named::MenuEnd, Event),
+            EventKind::PopupStart => tested(Named::MenuStart, Event),
+            EventKind::PopupEnd => tested(Named::MenuEnd, Event),
+            EventKind::SwitchEnd => tested(Named::SwitchEnd, Event),
+            EventKind::ScrollingStart => tested(Named::ScrollingStart, Event),
+            EventKind::DesktopSwitch => tested(Named::DesktopSwitch, Event),
+            EventKind::Alert => tested(Named::Alert, Event),
+            EventKind::NameChange => tested(Named::Change(ChangedProperty::Name), Event),
+            EventKind::ValueChange => tested(Named::Change(ChangedProperty::Value), Event),
+            EventKind::StateChange => tested(Named::Change(ChangedProperty::States), Event),
             EventKind::DescriptionChange => {
-                tested(Name(Named::Change(ChangedProperty::Description)), Event)
+                tested(Named::Change(ChangedProperty::Description), Event)
             }
-            EventKind::Selection => tested(Name(Named::Selection), Event),
-            EventKind::SelectionAdd => tested(Name(Named::SelectionAdd), Event),
-            EventKind::SelectionRemove => tested(Name(Named::SelectionRemove), Event),
-            EventKind::SelectionWithin => tested(Name(Named::SelectionWithin), Event),
-            EventKind::Show => tested(Name(Named::Show), Event),
-            EventKind::Hide => tested(Name(Named::Hide), Event),
+            EventKind::Selection => tested(Named::Selection, Event),
+            EventKind::SelectionAdd => tested(Named::SelectionAdd, Event),
+            EventKind::SelectionRemove => tested(Named::SelectionRemove, Event),
+            EventKind::SelectionWithin => tested(Named::SelectionWithin, Event),
+            EventKind::Show => tested(Named::Show, Event),
+            EventKind::Hide => tested(Named::Hide, Event),
             // Handled before any test (`internalWinEventHandler.py` 101 to 103),
             // and by Core's arrival, which takes none.
-            EventKind::Destroy => untested(Name(Named::Destroy), Event),
+            EventKind::Destroy => untested(Named::Destroy, Event),
             // NVDA's `locationChange`, which it queues as `caret`
             // (`IAccessibleHandler/__init__.py` 634 to 667); no rule names
             // either.
-            EventKind::SystemCaret => tested(Name(Named::Caret), Event),
-            EventKind::LiveRegionChange => tested(Name(Named::LiveRegionChange), Event),
+            EventKind::SystemCaret => tested(Named::Caret, Event),
+            EventKind::LiveRegionChange => tested(Named::LiveRegionChange, Event),
             // TODO(port): with browse mode.
-            EventKind::Ia2CaretMoved => not_yet(tested(Name(Named::Caret), Event)),
-            EventKind::Ia2DocumentLoadComplete => tested(Name(Named::DocumentLoadComplete), Event),
-            EventKind::Ia2AttributeChanged => tested(Name(Named::Ia2AttributeChange), Event),
-            EventKind::Ia2PageChanged => tested(Name(Named::PageChange), Event),
+            EventKind::Ia2CaretMoved => not_yet(tested(Named::Caret, Event)),
+            EventKind::Ia2DocumentLoadComplete => tested(Named::DocumentLoadComplete, Event),
+            EventKind::Ia2AttributeChanged => tested(Named::Ia2AttributeChange, Event),
+            EventKind::Ia2PageChanged => tested(Named::PageChange, Event),
             // NVDA tests none of the console's (`winConsoleHandler.py`).
             // TODO(port): its caret, with the console's intake.
-            EventKind::ConsoleCaret => not_yet(untested(Name(Named::Caret), Event)),
-            EventKind::ConsoleUpdateRegion => untested(Name(Named::Unnamed), Event),
-            EventKind::ConsoleUpdateSimple => untested(Name(Named::Unnamed), Event),
-            EventKind::ConsoleUpdateScroll => untested(Name(Named::Unnamed), Event),
-            EventKind::ConsoleLayout => untested(Name(Named::Unnamed), Event),
+            EventKind::ConsoleCaret => not_yet(untested(Named::Caret, Event)),
+            EventKind::ConsoleUpdateRegion => untested(Named::Unnamed, Event),
+            EventKind::ConsoleUpdateSimple => untested(Named::Unnamed, Event),
+            EventKind::ConsoleUpdateScroll => untested(Named::Unnamed, Event),
+            EventKind::ConsoleLayout => untested(Named::Unnamed, Event),
             // NVDA names a UI Automation menu's opening `gainFocus`
             // (`UIAHandler/__init__.py` 261).
-            EventKind::UiaMenuOpened => tested(Name(Named::GainFocus), Event),
-            EventKind::UiaElementSelected => tested(Name(Named::ElementSelected), Event),
-            EventKind::UiaWindowOpened => tested(Name(Named::WindowOpened), Event),
+            EventKind::UiaMenuOpened => tested(Named::GainFocus, Event),
+            EventKind::UiaElementSelected => tested(Named::ElementSelected, Event),
+            EventKind::UiaWindowOpened => tested(Named::WindowOpened, Event),
             // No call in `HandleNotificationEvent` (`UIAHandler/__init__.py`
             // 1063).
-            EventKind::UiaNotification => untested(Name(Named::Notification), Event),
+            EventKind::UiaNotification => untested(Named::Notification, Event),
             // A UI Automation progress bar's range value change
             // (`UIAHandler/__init__.py` 227 to 239).
             // TODO(port): its intake. A focused bar's value is told twice, by this and by
             // the change its follow hears, so the intake leaves out the focus.
-            EventKind::UiaProgress => {
-                not_yet(tested(Name(Named::Change(ChangedProperty::Value)), Event))
-            }
+            EventKind::UiaProgress => not_yet(tested(Named::Change(ChangedProperty::Value), Event)),
             // `UIAEventIdsToNVDAEventNames` and `UIAPropertyIdsToNVDAEventNames`
             // (`UIAHandler/__init__.py` 227 to 276).
             // TODO(port): an addition to and a removal from a selection, and a drag's
             // start and end below, whose states a read finds.
             EventKind::UiaSelectionAdded => {
-                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
+                not_yet(tested(Named::Change(ChangedProperty::States), Event))
             }
             EventKind::UiaSelectionRemoved => {
-                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
+                not_yet(tested(Named::Change(ChangedProperty::States), Event))
             }
-            EventKind::UiaLiveRegionChanged => tested(Name(Named::LiveRegionChange), Event),
-            EventKind::UiaToolTipOpened => tested(Name(Named::ToolTipOpened), Event),
-            EventKind::UiaSystemAlert => tested(Name(Named::SystemAlert), Event),
-            EventKind::UiaLayoutInvalidated => tested(Name(Named::LayoutInvalidated), Event),
+            EventKind::UiaLiveRegionChanged => tested(Named::LiveRegionChange, Event),
+            EventKind::UiaToolTipOpened => tested(Named::ToolTipOpened, Event),
+            EventKind::UiaSystemAlert => tested(Named::SystemAlert, Event),
+            EventKind::UiaLayoutInvalidated => tested(Named::LayoutInvalidated, Event),
             EventKind::UiaDragStarted => {
-                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
+                not_yet(tested(Named::Change(ChangedProperty::States), Event))
             }
             EventKind::UiaDragCancelled => {
-                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
+                not_yet(tested(Named::Change(ChangedProperty::States), Event))
             }
             EventKind::UiaDragCompleted => {
-                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
+                not_yet(tested(Named::Change(ChangedProperty::States), Event))
             }
-            EventKind::UiaDragEffect => tested(Name(Named::DragDropEffect), Event),
-            EventKind::UiaDropTargetEffect => tested(Name(Named::DropTargetEffect), Event),
+            EventKind::UiaDragEffect => tested(Named::DragDropEffect, Event),
+            EventKind::UiaDropTargetEffect => tested(Named::DropTargetEffect, Event),
             // No call in `HandleActiveTextPositionChangedEvent`
             // (`UIAHandler/__init__.py` 1158).
-            EventKind::UiaActiveTextPosition => {
-                untested(Name(Named::ActiveTextPositionChanged), Event)
-            }
-            EventKind::UiaPropertyChanged => tested(NameFrom::Property, Event),
-            EventKind::UiaTextChanged => tested(Name(Named::TextChange), Event),
-            EventKind::UiaTextSelectionChanged => tested(Name(Named::Caret), Event),
-            EventKind::UiaFocus => tested(Name(Named::GainFocus), Focus),
+            EventKind::UiaActiveTextPosition => untested(Named::ActiveTextPositionChanged, Event),
+            // Each goes by its property ([`Named::of_change`]).
+            EventKind::UiaPropertyChanged => tested(Named::Unnamed, Event),
+            EventKind::UiaTextChanged => tested(Named::TextChange, Event),
+            EventKind::UiaTextSelectionChanged => tested(Named::Caret, Event),
+            EventKind::UiaFocus => tested(Named::GainFocus, Focus),
             // Verbatim's own kinds.
-            EventKind::TerminalChanged => untested(Name(Named::Unnamed), Event),
-            EventKind::HungWindow => untested(Name(Named::Unnamed), Event),
+            EventKind::TerminalChanged => untested(Named::Unnamed, Event),
+            EventKind::HungWindow => untested(Named::Unnamed, Event),
         }
     }
 }

@@ -3,55 +3,25 @@
 use verbatim_model::{NotificationKind, NotificationProcessing};
 use verbatim_protocol::peer::DesktopEvent;
 
-use super::told::{tell, told_behaviours};
-use super::{Carried, On};
+use super::Carried;
 use crate::features::events as lists;
-use crate::machinery::commands_and_events::event::{Event, SourceEvent};
+use crate::machinery::commands_and_events::event::SourceEvent;
 use crate::machinery::commands_and_events::event_names::{Named, nvda_events};
-use crate::machinery::commands_and_events::events::{Ended, Entry};
-use crate::machinery::cx::Cx;
+use crate::machinery::commands_and_events::events::Entry;
 
-/// Declares each kind that carries data from the `told` rows of [`nvda_events`], as a
-/// variant of [`Carrying`]. The data is the type of its name, made by its `brought`.
+/// Gives each kind that carries data, from the `told` rows of [`nvda_events`], its list. The
+/// data is the type of its name, made by its `brought`, and lent as that variant of
+/// [`FeatureEvent`](super::FeatureEvent).
 macro_rules! carrying {
     (
         bare: {$($bare:tt)*}
         told: {$($(#[$doc:meta])* $kind:ident $text:literal [$test:ident] => $list:ident,)*}
         untaken: {$($untaken:tt)*}
     ) => {
-        /// A kind that carries what its tell brought, by its name.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub(super) enum Carrying {
-            $($(#[$doc])* $kind,)*
-        }
-
         $(impl Carried for $kind {
             const KIND: Named = Named::$kind;
             const LIST: &'static [Entry<Self>] = lists::$list;
         })*
-
-        impl Carrying {
-            /// Runs the event of it that `event` tells, nothing where the tell brought
-            /// none of its data.
-            pub(super) async fn told(
-                self,
-                cx: &mut Cx,
-                event: &Event,
-                on: &On,
-            ) -> Result<(), Ended> {
-                match self {
-                    $(Self::$kind => {
-                        let Some(data) = $kind::brought(event.source()) else {
-                            return Ok(());
-                        };
-                        let Some(behaviours) = told_behaviours(cx, event, on) else {
-                            return Ok(());
-                        };
-                        tell(cx, on, behaviours, data).await
-                    })*
-                }
-            }
-        }
     };
 }
 nvda_events!(carrying);
@@ -67,7 +37,7 @@ pub struct Notification {
 
 impl Notification {
     /// What its tell brought.
-    fn brought(event: &SourceEvent) -> Option<Self> {
+    pub(super) fn brought(event: &SourceEvent) -> Option<Self> {
         let SourceEvent::UiaDesktop(event) = event else {
             return None;
         };

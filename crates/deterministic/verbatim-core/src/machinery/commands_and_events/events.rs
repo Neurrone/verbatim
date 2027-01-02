@@ -13,8 +13,8 @@ use verbatim_protocol::peer::NodeRef;
 
 use super::event::Event;
 use super::event_data::{
-    self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
-    kept_behaviours,
+    self, Carried, DescriptionChange, FeatureEvent, NameChange, On, RunKind, Runnable, StateChange,
+    ValueChange, kept_behaviours,
 };
 use super::event_names::{ChangedProperty, Named};
 use crate::control_behaviours::behaviours::{Is, Judged};
@@ -736,10 +736,10 @@ enum Taken {
     AsText,
 }
 
-/// How Core takes the change that `event` tells of the control `on` of the focus ancestry,
+/// How Core takes the change that `event` is of the control `on` of the focus ancestry,
 /// `None` for any other event.
-fn read_now(cx: &Cx, event: &Event, on: &On) -> Option<Taken> {
-    let Named::Change(changed) = event.named() else {
+fn read_now(cx: &Cx, event: &FeatureEvent, on: &On) -> Option<Taken> {
+    let FeatureEvent::Change(changed) = *event else {
         return None;
     };
     let kept = kept_behaviours(cx, Some(on.ancestry_entry()?))?.known()?;
@@ -751,15 +751,18 @@ fn read_now(cx: &Cx, event: &Event, on: &On) -> Option<Taken> {
     })
 }
 
-/// A told event, about `on`, nothing for one with no control: its data made at its turn,
+/// A told event, about `on`, nothing for one with no control or that no handler takes: its data made at its turn,
 /// then its list from the top. A failure, logged by its entry, or a committed focus ends it.
 async fn told(mut cx: Cx, event: Box<Event>, on: Option<On>) -> Result<(), GaveUp> {
     #[cfg(any(test, feature = "sim"))]
-    features::probe::took(&mut cx, &event, on.as_ref());
+    features::probe::took(&mut cx, (event.kind(), event.changed()), on.as_ref());
     let Some(on) = on else {
         return Ok(());
     };
-    match read_now(&cx, &event, &on) {
+    let Some(feature) = event.for_features() else {
+        return Ok(());
+    };
+    match read_now(&cx, &feature, &on) {
         Some(Taken::Read(changed)) => {
             let told = (&*event, &on);
             return match changed {
@@ -774,7 +777,7 @@ async fn told(mut cx: Cx, event: Box<Event>, on: Option<On>) -> Result<(), GaveU
         Some(Taken::AsText) if cx.refuses(OfChange::told(&event, &on)).await? => return Ok(()),
         Some(Taken::AsText) | None => {}
     }
-    match event_data::told(&mut cx, &event, &on).await {
+    match feature.told(&mut cx, &event, &on).await {
         Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
     }
 }

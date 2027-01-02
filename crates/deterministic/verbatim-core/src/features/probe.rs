@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{PropertyReads, SetMismatch};
 use crate::core::NotSend;
 use crate::machinery::commands_and_events::commands::Pressed;
 #[cfg(any(test, feature = "sim"))]
-use crate::machinery::commands_and_events::event::{Event, EventObject};
+use crate::machinery::commands_and_events::event::EventObject;
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::commands_and_events::event_data::{Entered, Gained, On};
 #[cfg(any(test, feature = "sim"))]
@@ -152,18 +152,17 @@ fn happened(cx: &mut Cx, kind: EventKind, element: Option<(&CoreRef<Token>, &Ide
     }
 }
 
-/// Keeps what an event a reader told was about, before its list runs: its
+/// Keeps what an event of `kind` that a reader told was about, before its list runs: its
 /// kind and element, or for an item of the focus's watch when it came, its
 /// kind and what it brought.
 #[cfg(any(test, feature = "sim"))]
-pub(crate) fn took(cx: &mut Cx, event: &Event, on: Option<&On>) {
-    let kind = event.kind();
+pub(crate) fn took(cx: &mut Cx, (kind, changed): (EventKind, Option<Changed>), on: Option<&On>) {
     match on {
         Some(On::Focus(_)) => {
             let watched = Watched {
                 at: cx.cause().began().at(),
                 kind,
-                changed: event.changed(),
+                changed,
             };
             cx.change(move |core| core.features.probe.watched.push(watched));
         }

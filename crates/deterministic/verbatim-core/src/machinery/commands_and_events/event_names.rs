@@ -5,7 +5,7 @@
 use verbatim_protocol::peer::{EventKind, tell};
 
 use super::acceptance::Test;
-use super::job_kinds::{Facts, NameFrom};
+use super::job_kinds::Facts;
 
 /// Gives `$then` one row for each of NVDA's events that is no change of a property:
 /// the name NVDA writes, by which rule of its own NVDA's `shouldAcceptEvent` tests it
@@ -101,7 +101,8 @@ macro_rules! nvda_events {
                 /// None here: NVDA queues no such event, as the console's updates, a hung
                 /// window and the terminal's; or it is a change of the suggestions, which
                 /// NVDA names `UIA_controllerFor` (`UIAHandler/__init__.py` 235) and which
-                /// has no name here yet.
+                /// has no name here yet. The kind of a change of any property goes by it too,
+                /// as each change goes by its property ([`Named::of_change`]).
                 Unnamed "none of NVDA's" [Window],
             }
         }
@@ -161,24 +162,20 @@ macro_rules! named {
 nvda_events!(named);
 
 impl Named {
-    /// The name an event of `kind`, telling the change `told` when it is a
-    /// property's change, goes by.
-    pub(crate) fn of(kind: EventKind, told: Option<tell::Changed>) -> Self {
-        match Facts::of(kind).name {
-            NameFrom::Name(named) => named,
-            NameFrom::Property => told.map_or(Self::Unnamed, Self::of_change),
-        }
+    /// The name an event of `kind` goes by.
+    pub(super) const fn of(kind: EventKind) -> Self {
+        Facts::of(kind).name
     }
 
     /// The name an event goes by in `shouldAcceptEvent`, `None` for a kind
     /// NVDA tests at no point.
-    pub(crate) fn tested(kind: EventKind, told: Option<tell::Changed>) -> Option<Self> {
-        Facts::of(kind).tested.then(|| Self::of(kind, told))
+    pub(super) fn tested(kind: EventKind) -> Option<Self> {
+        Facts::of(kind).tested.then(|| Self::of(kind))
     }
 
     /// The name of a UI Automation property's change, by NVDA's
     /// `UIAPropertyIdsToNVDAEventNames` (`UIAHandler/__init__.py` 227 to 239).
-    const fn of_change(told: tell::Changed) -> Self {
+    pub(super) const fn of_change(told: tell::Changed) -> Self {
         match told {
             tell::Changed::Name => Self::Change(ChangedProperty::Name),
             tell::Changed::Description => Self::Change(ChangedProperty::Description),
@@ -211,10 +208,10 @@ mod tests {
     /// (`internalWinEventHandler.py` 34 to 63) and by the tables and handlers of
     /// `UIAHandler/__init__.py` (227 to 288, 1063 and 1158, `textChange` by 778 to 791
     /// and the focus's `gainFocus` by 958), and the console's `caret` by
-    /// `winConsoleHandler.py` (169 and 170); `None` for a property's change, which goes
+    /// `winConsoleHandler.py` (169 and 170); a property's change goes
     /// by its property. A match, so that a new kind is asked for its name here.
-    const fn nvdas(kind: EventKind) -> Option<&'static str> {
-        Some(match kind {
+    const fn nvdas(kind: EventKind) -> &'static str {
+        match kind {
             EventKind::DesktopSwitch => "desktopSwitch",
             EventKind::MsaaFocus
             | EventKind::Foreground
@@ -266,18 +263,16 @@ mod tests {
             | EventKind::ConsoleUpdateScroll
             | EventKind::ConsoleLayout
             | EventKind::TerminalChanged
-            | EventKind::HungWindow => "none of NVDA's",
-            EventKind::UiaPropertyChanged => return None,
-        })
+            | EventKind::HungWindow
+            | EventKind::UiaPropertyChanged => "none of NVDA's",
+        }
     }
 
     /// Each kind goes by NVDA's name for it, whether handlers are run for it or not.
     #[test]
     fn each_kind_goes_by_nvdas_name() {
         for kind in EVENT_KINDS.iter().copied() {
-            if let Some(name) = nvdas(kind) {
-                assert_eq!(Named::of(kind, None).text(), name, "{kind:?}");
-            }
+            assert_eq!(Named::of(kind).text(), nvdas(kind), "{kind:?}");
         }
         for (told, name) in [
             (Changed::Value, "valueChange"),
@@ -288,8 +283,7 @@ mod tests {
             // TODO(port): `UIA_controllerFor` ([`Named::Unnamed`]).
             (Changed::Suggestions, "none of NVDA's"),
         ] {
-            let named = Named::of(EventKind::UiaPropertyChanged, Some(told));
-            assert_eq!(named.text(), name, "{told:?}");
+            assert_eq!(Named::of_change(told).text(), name, "{told:?}");
         }
     }
 }

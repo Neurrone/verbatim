@@ -5,7 +5,6 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Identity, ProcessKey, ProgramOf, WinEvent};
-use verbatim_rule_types::ProgramName;
 
 use super::ordered_win_event_limiter::Heard;
 use super::sorted::Other;
@@ -71,11 +70,6 @@ impl MsaaEvent {
     /// Its window, and the process that serves it.
     pub(in crate::machinery) const fn told_in(&self) -> ToldIn<'_> {
         (Ok(Some(&self.seen.facts)), self.seen.serving)
-    }
-
-    /// The program its window is of.
-    pub(in crate::machinery) const fn program(&self) -> Option<&ProgramName> {
-        self.seen.owner.name()
     }
 
     /// Which object it names.

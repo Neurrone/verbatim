@@ -4,19 +4,20 @@
 
 use std::sync::Arc;
 
+use verbatim_model::Role;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::tell::Changed;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     CoreRef, EventKind, Identity, NoAnswer, NodeWindow, ProcessKey, Token,
 };
-use verbatim_rule_types::ProgramName;
 
-use super::event_data::On;
+use super::event_data::{FeatureEvent, On, chosen_told};
 use super::event_judging::NearWindow;
 use super::event_names::Named;
 use super::msaa_events::queued::{MsaaCaret, MsaaEvent};
 use super::uia_events::{ElementFacts, TerminalEvent, UiaDesktopEvent, UiaFollowedEvent};
+use crate::control_behaviours::behaviours::Judged;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::{FocusView, WhichControl, WhichFocus};
 use crate::machinery::settings_apps_and_rules::rules::Generation;
@@ -203,7 +204,41 @@ impl Event {
 
     /// NVDA's name for it.
     pub(in crate::machinery) fn named(&self) -> Named {
-        Named::of(self.kind(), self.changed())
+        match &self.source {
+            SourceEvent::UiaFollowed(event) => event.named(),
+            SourceEvent::Msaa(_)
+            | SourceEvent::MsaaCaret(_)
+            | SourceEvent::UiaDesktop(_)
+            | SourceEvent::Terminal(_)
+            | SourceEvent::Hung(_) => Named::of(self.kind()),
+        }
+    }
+
+    /// It as features see it, `None` where no handler takes it.
+    pub(super) fn for_features(&self) -> Option<FeatureEvent> {
+        FeatureEvent::of(self.kind(), self.named(), &self.source)
+    }
+
+    /// What it brought of its control for a handler that reads nothing, where the focus
+    /// ancestry keeps nothing of it: the role, and the behaviours, unread for an event that
+    /// brings no facts. `None` as [`chosen_told`].
+    pub(super) fn brought_alone(&self) -> Option<(Option<Role>, Judged)> {
+        const NOTHING: Option<(Option<Role>, Judged)> = Some((None, Judged::UNREAD));
+        let ((window, _), facts, program) = match &self.source {
+            SourceEvent::UiaDesktop(event) => (event.told_in(), event.facts(), event.program()),
+            // A follow names only a process.
+            SourceEvent::UiaFollowed(event) => match event.facts() {
+                Some(facts) => (event.told_in(), facts, None),
+                None => return NOTHING,
+            },
+            SourceEvent::Msaa(_)
+            | SourceEvent::MsaaCaret(_)
+            | SourceEvent::Terminal(_)
+            | SourceEvent::Hung(_) => return NOTHING,
+        };
+        let seen_by = self.rules.on(program);
+        let behaviours = chosen_told(NearWindow::told(window), facts, seen_by)?;
+        Some((facts.role.ok().flatten(), behaviours))
     }
 
     /// What changed, for a property's change, `None` for any other kind.
@@ -255,19 +290,6 @@ impl Event {
             SourceEvent::UiaFollowed(event) => event.facts(),
             SourceEvent::Msaa(_)
             | SourceEvent::MsaaCaret(_)
-            | SourceEvent::Terminal(_)
-            | SourceEvent::Hung(_) => None,
-        }
-    }
-
-    /// The program it is judged by, `None` where that is not known. A follow names only a
-    /// process: its control's window has the program.
-    pub(in crate::machinery) fn program(&self) -> Option<&ProgramName> {
-        match &self.source {
-            SourceEvent::Msaa(event) => event.program(),
-            SourceEvent::UiaDesktop(event) => event.program(),
-            SourceEvent::MsaaCaret(_)
-            | SourceEvent::UiaFollowed(_)
             | SourceEvent::Terminal(_)
             | SourceEvent::Hung(_) => None,
         }

@@ -195,9 +195,9 @@ impl<'a> Arrived<'a> {
     /// Its name, `None` for a kind that acceptance never tests.
     fn named(&self) -> Option<Named> {
         match self.0 {
-            Of::WinEvent { tell, .. } => Named::tested(tell.event.kind(), None),
+            Of::WinEvent { tell, .. } => Named::tested(tell.event.kind()),
             Of::Focus(_) => Some(Named::GainFocus),
-            Of::Uia(event) => Named::tested(event.kind(), None),
+            Of::Uia(event) => Named::tested(event.kind()),
         }
     }
 
