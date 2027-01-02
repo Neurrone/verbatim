@@ -2,6 +2,7 @@
 
 use super::super::{APP, drain, msaa};
 use super::*;
+use verbatim_protocol::peer::tell::EVENT_KINDS;
 
 /// What the rig's last event came to, told by `tell` as judged by `module`'s rule:
 /// whether that refused it, when both lines are on its trace and the last queued
@@ -187,6 +188,22 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
     drop(rig.tells(FromListener::Event { rules, tell }));
     drop(rig.pass(PUMP_MAX_DELAY));
     assert_eq!(events(&mut rig), 1);
+}
+
+/// Each UI Automation event of the desktop's that a rule can name is judged by rules, and
+/// no other is.
+#[test]
+fn rules_judge_each_desktop_event_that_they_can_name() {
+    for kind in EVENT_KINDS.iter().copied() {
+        let Some(event) = DesktopEvent::example(kind) else {
+            continue;
+        };
+        let any = "backend = \"uia\"\n[event-rules.match]\nkind = \"any\"\n\
+                   window-class = \"Window\"";
+        let module = refusal("\"any\"", any, Origin::Installed);
+        let is_refused = is_refused(module, fixtures::tell(kind, 7));
+        assert_eq!(is_refused, event.for_rules().is_some(), "{kind:?}");
+    }
 }
 
 /// A text that an event brings and whose read failed is no blank one, so a rule on a blank
