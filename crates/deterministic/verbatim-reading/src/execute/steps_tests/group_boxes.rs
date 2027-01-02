@@ -268,24 +268,24 @@ fn a_window_in_no_group_box_has_its_parent_and_calls_no_application() {
 /// as NVDA's bare `except` returns.
 #[test]
 fn a_place_that_cannot_be_read_gives_up_the_search() {
-    let failed = || Err(CallError::Failed(AppFailure::TimedOut));
+    let failed = CallError::Failed(AppFailure::Unreadable);
     for fails in ["object", "window", "button"] {
         let found = container(|script| {
             script.previous(BOX.0, Some(NEAR));
             is_shown(script, NEAR, GROUP_BOX);
             script.hung(NEAR, false);
             let near = match fails {
-                "object" => Err(CallError::Failed(AppFailure::Unreadable)),
+                "object" => Err(failed),
                 _ => Ok(el("near")),
             };
             script.object(client_of(NEAR), near);
             match fails {
                 "window" => {
-                    script.field(el("box_window"), Field::Location, failed());
+                    script.field(el("box_window"), Field::Location, Err(failed));
                 }
                 "button" => {
                     script.field(el("box_window"), Field::Location, Ok(rect(PLACE)));
-                    script.field(el("near"), Field::Location, failed());
+                    script.field(el("near"), Field::Location, Err(failed));
                 }
                 _ => {}
             }

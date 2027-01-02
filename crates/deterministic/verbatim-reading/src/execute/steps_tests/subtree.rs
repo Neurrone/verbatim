@@ -17,6 +17,7 @@ use verbatim_protocol::peer::{
     AppFailure, CoreRef, Matcher, MsaaNodeRef, NodeRef, PropertyReads, UiaNode,
 };
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
+use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::super::calls_tests::{NOTEPAD, Reader, facts, notepad, place};
@@ -403,12 +404,11 @@ fn a_walk_down_reads_a_hundred_levels_and_ends_whole_past_them() {
 
 /// A child that cannot be read as the walk reaches it is left out alone, and the walk
 /// goes on with those after it. The start's own children not read fail the walk, as
-/// does a call that times out, which releases what it had kept; a refused call stops
+/// does a call that times out or is cancelled, which releases what it had kept; a refused call stops
 /// the run and releases it too.
 #[test]
 fn a_walk_down_leaves_out_what_it_cannot_read() {
     let gone = CallError::Gone(GoneBy::Check);
-    let timed_out = CallError::Failed(AppFailure::TimedOut);
     let walk = Down::whole();
     for error in [gone, CallError::Failed(AppFailure::Unreadable)] {
         let mut reader = Reader::new();
@@ -424,7 +424,12 @@ fn a_walk_down_leaves_out_what_it_cannot_read() {
         let read = rows(&[("group", None), ("button", None)]);
         assert_eq!(answered, (read, "Done".to_owned()), "{error:?}");
     }
-    for times_out in ["pane's list", "group's list", "label's fill"] {
+    let cancelled = AppFailure::of_code(RPC_E_CALL_CANCELED);
+    let not_in_time = [AppFailure::TimedOut, cancelled]
+        .into_iter()
+        .flat_map(|why| ["pane's list", "group's list", "label's fill"].map(|at| (why, at)));
+    for (why, times_out) in not_in_time {
+        let timed_out = CallError::Failed(why);
         let mut reader = Reader::new();
         let script = reader.script();
         pane(script);
@@ -440,7 +445,7 @@ fn a_walk_down_leaves_out_what_it_cannot_read() {
             script.refresh(el("label"), &walk.cache(), Err(timed_out));
         }
         let outcomes = reader.ask(vec![walk.step()]);
-        let failed = "[Failed(Call(TimedOut))]";
+        let failed = format!("[Failed(Call({why:?}))]");
         assert_eq!(format!("{outcomes:?}"), failed, "{times_out}");
         assert_eq!(reader.worker.kept(), 0, "{times_out}");
     }

@@ -28,33 +28,13 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
-use crate::node::{Crossing, Finder, Inside, PlainNow, Reached, Relative, Taken, WalkStep, WayUp};
-use crate::platform::{
-    Apis, Call, CallError, CallErrorExt as _, ChildPlaces, Condition, MsaaObject, Platform,
+use crate::node::{
+    Crossing, Finder, Inside, PlainNow, Reached, Relative, Taken, WalkStep, WayUp, given,
 };
+use crate::platform::{Apis, Call, CallError, ChildPlaces, Condition, MsaaObject, Platform};
 use crate::run::Found;
 use crate::values::Object;
 use crate::values::WindowsMet;
-
-/// What a relation's call gives: nothing when it fails or its object is
-/// gone, logged as `taken`. One that timed out fails the step, since the
-/// window answers no later call either, and a refused one stops the run.
-fn given<T>(call: Call<T>, taken: &'static str) -> Answered<Option<T>> {
-    match call {
-        Ok(found) => Ok(Some(found)),
-        Err(error) => match error {
-            CallError::Refused
-            | CallError::Defect
-            | CallError::Missed(_)
-            | CallError::Failed(AppFailure::TimedOut) => Err(error.into()),
-            CallError::Gone(_)
-            | CallError::Failed(AppFailure::Unreadable | AppFailure::Code(_)) => {
-                error.log_taken(taken);
-                Ok(None)
-            }
-        },
-    }
-}
 
 impl<P: Apis> Segment<'_, P> {
     /// The node at the end of a path, whose hops are read nothing of.
@@ -850,7 +830,7 @@ fn of_level<T>(read: Call<T>, is_start: bool) -> Answered<Option<T>> {
     if is_start {
         return Ok(Some(read?));
     }
-    given(read, "a walk's children not read")
+    Ok(given(read, "a walk's children not read")?)
 }
 
 /// What identifies a node a walk down has reached, with no call into its

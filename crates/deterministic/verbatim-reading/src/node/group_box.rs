@@ -8,9 +8,10 @@
 
 use verbatim_model::WindowHandle;
 
+use super::windows::given;
 use super::{Finder, client_ids};
 use crate::arena::Node;
-use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Value};
+use crate::platform::{Apis, Call, Field, MsaaObject, Value};
 use crate::values::Object;
 use verbatim_windows_calls::api::msaa::numbers::role;
 
@@ -50,23 +51,6 @@ impl Rect {
     }
 }
 
-/// A call's answer, `None` where it gave none, logged as `taken`.
-///
-/// # Errors
-///
-/// A refused call, which ends the step, a defect, which ends the walk with
-/// what it read, and a replay's miss.
-fn given<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
-    match call {
-        Ok(answer) => Ok(Some(answer)),
-        Err(error @ (CallError::Refused | CallError::Defect | CallError::Missed(_))) => Err(error),
-        Err(error @ (CallError::Gone(_) | CallError::Failed(_))) => {
-            error.log_taken(taken);
-            Ok(None)
-        }
-    }
-}
-
 impl<P: Apis> Finder<'_, P> {
     /// The group box that holds `window`, whose own object is `object`: the
     /// client object of the nearest window before it among its siblings that
@@ -86,7 +70,7 @@ impl<P: Apis> Finder<'_, P> {
     ///
     /// # Errors
     ///
-    /// A refused call and a defect.
+    /// As [`given`]'s.
     pub(super) fn group_box(
         &mut self,
         object: &MsaaObject<P>,
