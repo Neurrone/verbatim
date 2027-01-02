@@ -53,7 +53,8 @@ pub enum ReaderThread {
 pub struct Thread {
     /// Its name, as its `thread` line gives it.
     pub name: Option<String>,
-    /// What it is to the replay.
+    /// What it is to the replay. One that is [`Role::World`] and yet wrote what only a
+    /// replayed thread writes is a miss ([`Process::unknown_threads`]).
     pub role: Role,
     /// Its lines' places in its process's, in order.
     pub lines: Vec<usize>,
@@ -244,6 +245,29 @@ impl Process {
         let mut threads = self.threads.iter();
         let found = threads.find(|(_, thread)| thread.role == role);
         found.map(|(number, _)| *number)
+    }
+
+    /// Each thread that the replay does not run, by its name, though it wrote a line
+    /// that only the threads it runs write: a `take`, a `clock` or an `over`. A line of
+    /// a span that began before the log tells nothing, since the line that says the
+    /// thread is one callbacks run on may be lost.
+    pub(crate) fn unknown_threads(&self) -> impl Iterator<Item = String> {
+        let world = self.threads.values().filter(|it| it.role == Role::World);
+        world.filter_map(|thread| {
+            let replayed = |place: &&usize| {
+                let kind = self.lines.get(**place).map(|line| &line.kind);
+                matches!(kind, Some(Kind::Take(_) | Kind::Clock(_) | Kind::Over(_)))
+                    && self.began(**place).is_some()
+            };
+            let place = thread.lines.iter().find(replayed)?;
+            let name = thread.name.as_ref();
+            let name = name.map_or_else(|| "with no name".to_owned(), |name| format!("{name:?}"));
+            Some(format!(
+                "its thread {name} was not replayed, since the replay does not know it, though it \
+                 wrote what only a replayed thread writes: {}",
+                self.describe(*place)
+            ))
+        })
     }
 
     /// The first thread named `name`.

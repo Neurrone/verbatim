@@ -94,7 +94,7 @@ Each process is judged by its own log, and a thread's replay stops at its last l
 - **A new message between processes**: its variant and its arms. No replay code.
 - **A new item between threads**: its variant, its route, and its arm in the one shared body. One of Core's inbox that the body only passes on is a variant of `Posted`, with what Core does with it beside it, its route in `inbox.rs`, and no arm there.
 - **A new effect** that is no act: its variant and its arm in the one shared body. If it reaches something new outside, a method on the trait, which both sides must implement.
-- **A new thread**: a loop over shared functions with its own `Turns`, or a `Carrier` from the closed list. It needs a route for what it sends, and a line above for what only the live run has.
+- **A new thread**: a loop over shared functions with its own `Turns`, or a `Carrier` from the closed list. It needs a route for what it sends, and a line above for what only the live run has. The replay knows it by its name, in `role` of [`recording.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-scenario-replay/src/recording.rs): a thread it does not know that takes a hand-off, reads the clock or ends such a loop is a miss.
 - **A new field of saved state**: nothing more, where its saved form is derived.
 - **A new kind of line**: the cursor's and the loader's matches do not compile until it is classed.
 

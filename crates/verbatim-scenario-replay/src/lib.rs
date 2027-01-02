@@ -269,6 +269,11 @@ impl Replay {
         });
         let (at, log, thread) = found.ok_or(Unloaded::NoCore)?;
         lost(&processes, &mut judge.borrow_mut());
+        for process in &processes {
+            for unknown in process.unknown_threads() {
+                judge.borrow_mut().wrong(&process.id, unknown);
+            }
+        }
         let world = worlds.get(at).map(Rc::clone).ok_or(Unloaded::NoCore)?;
         let started = processes
             .get(at)

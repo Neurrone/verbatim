@@ -2,7 +2,7 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
-use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::testing::TestLines;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
@@ -14,6 +14,7 @@ use super::{Options, Replay, Turn, lost, turns};
 use crate::judge::Judge;
 use crate::parts::split;
 use crate::recording::Process;
+use crate::testing::Threads;
 
 /// A process whose log a recorder wrote one clock read into.
 fn written() -> Process {
@@ -128,6 +129,48 @@ fn a_thread_whose_thread_line_was_lost_is_named_by_the_root_parts_table() {
     log.lines.remove(lost);
     let process = Process::of(log);
     assert_eq!(process.threads[&worker].name.as_deref(), Some("worker"));
+}
+
+/// A thread that is known only by the root part's table is replayed, and no miss; one
+/// the replay does not know is, but for what it wrote of a span whose start was lost.
+#[test]
+fn a_dumps_thread_is_unknown_by_its_name_alone() {
+    use verbatim_recording::line::Checkpoint;
+    use verbatim_recording::recorder::Window;
+    use verbatim_recording::threads::{MAIN, worker};
+    let window = Window::Bytes(NonZeroU64::new(1 << 16).unwrap());
+    let memory = Memory::windowed(from_listener(1).pipe.child, window).unwrap();
+    let mut threads = Threads::new(memory.recorder);
+    let known = worker(1);
+    for name in [MAIN, &known, "another"] {
+        threads.on(name, |recorder| recorder.clock(1));
+    }
+    threads.root_part("{}".to_owned(), &[]);
+    let unknown = |log| Process::of(log).unknown_threads().collect::<Vec<_>>();
+
+    let whole = memory.log().unwrap();
+    let found = unknown(whole.clone());
+    assert!(
+        matches!(&found[..], [one] if one.contains(r#"its thread "another" was not"#)),
+        "{found:?}"
+    );
+
+    let mut window = whole;
+    window
+        .lines
+        .retain(|line| !matches!(line.line.kind, Kind::Thread(_)));
+    let table = |line: &verbatim_recording::load::Numbered| {
+        matches!(line.line.kind, Kind::Checkpoint(Checkpoint { .. }))
+    };
+    assert!(window.lines.iter().any(table));
+    assert_eq!(unknown(window.clone()), Vec::<String>::new());
+
+    threads.on("another", TestLines::input);
+    let after = memory.log().unwrap().lines.into_iter();
+    window
+        .lines
+        .extend(after.skip_while(|line| !matches!(line.line.kind, Kind::Take(_))));
+    assert_eq!(unknown(window).len(), 1);
 }
 
 /// The place `place` on the pipe from the listener to Core.

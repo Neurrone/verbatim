@@ -1,8 +1,8 @@
 //! A committed recording, each of its lines that a case names changed in the
 //! test, replays otherwise than it says: a read's answer, a held key as Core
 //! sends it, a cut as speech took it from the hook, what speech reached of an
-//! utterance that was cut, a caret that was seen to move, and a message of Core's as
-//! its reader received it. Each case first holds that the recording as it was made
+//! utterance that was cut, a caret that was seen to move, a message of Core's as
+//! its reader received it, and a thread's name. Each case first holds that the recording as it was made
 //! replays the same.
 //!
 //! A line taken out is the removal test's
@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Sent};
 use verbatim_recording::load::{Folder, Log, load_sealed_log};
+use verbatim_recording::threads::{SPEECH, worker};
 use verbatim_scenario_replay::judge::Note;
 use verbatim_scenario_replay::keep::committed;
 use verbatim_scenario_replay::parts::split;
@@ -100,6 +101,22 @@ fn a_changed_answer_is_said() {
             answer.then(|| instead(text, r#""Cancel""#, r#""Abort""#))?
         },
     );
+}
+
+/// A thread that the replay does not know is not replayed, and says so: speech's, and a
+/// reader's workers, whose decisions would else be taken from the recording.
+#[test]
+fn a_thread_of_another_name_is_noticed() {
+    for named in [SPEECH.to_owned(), worker(1)] {
+        let why = format!(r#"its thread "{named}-renamed" was not replayed"#);
+        noticed("focus/scenarios/notepad_keys", &why, |_, line, text| {
+            let Kind::Thread(thread) = &line.kind else {
+                return None;
+            };
+            let known = thread.name.as_ref() == Some(&named);
+            known.then(|| instead(text, &named, &format!("{named}-renamed")))?
+        });
+    }
 }
 
 /// The key that Core holds until its caret is read, and then sends on, is the
