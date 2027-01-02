@@ -6,14 +6,14 @@
 use super::super::failure::NoAnswer;
 use super::super::identity::Identity;
 use super::super::message::Worked;
-use super::super::program::ProcessKey;
+use super::super::program::{AppName, ProcessKey};
 use super::super::read::Cached;
 use super::super::reference::{CoreRef, Holding, IntoCore, Token};
 use super::super::window::{TellWindow, WindowFacts};
 use super::{
-    DesktopEvent, EventKind, EventStamp, FollowedEvent, HungTell, ReaderChecked, ReaderDesktopTell,
-    ReaderFollowedTell, ReaderKept, ReaderOutpostTell, ReaderTerminalTell, ReaderTold,
-    ReaderUiaFocusTell,
+    DesktopEvent, EventKind, EventStamp, FollowedEvent, HungTell, InNoWindowTell, ReaderChecked,
+    ReaderDesktopElement, ReaderDesktopTell, ReaderFollowedTell, ReaderKept, ReaderOutpostTell,
+    ReaderTerminalTell, ReaderTold, ReaderUiaFocusTell,
 };
 use verbatim_model::objects::{ElementKey, Probe};
 
@@ -69,18 +69,18 @@ impl IntoCore for ReaderUiaFocusTell {
     }
 }
 
-/// A UI Automation event of the desktop's other than a focus, from the
-/// listener.
+/// A UI Automation event of the desktop's other than a focus, of an element
+/// that the listener found in a window.
 #[derive(Debug)]
 pub struct DesktopTell {
     /// What happened, with what its kind brings.
     pub event: DesktopEvent,
     /// The element.
-    pub element: Told,
+    pub element: DesktopElement,
     /// The values cached with it.
     pub cached: Cached,
     /// The window it is judged by, with the facts it is judged on.
-    pub window: TellWindow,
+    pub window: Box<WindowFacts>,
     /// The program that serves it.
     pub process: ProcessKey,
     /// What the reader's callback stamped on it.
@@ -219,7 +219,66 @@ impl IntoCore for ReaderOutpostTell {
     }
 }
 
-/// The UI Automation element an event other than a focus names.
+/// The element of a desktop event, which the listener found in a window.
+#[derive(Debug)]
+pub enum DesktopElement {
+    /// An element the listener keeps, whose reference names its window's program.
+    Element {
+        /// It.
+        token: CoreRef<Token>,
+        /// Its runtime id.
+        runtime_id: ElementKey,
+    },
+    /// A progress bar, which the listener does not keep.
+    Unkept {
+        /// Its runtime id.
+        runtime_id: ElementKey,
+        /// The name of the program that owns its window.
+        program: AppName,
+    },
+}
+
+impl DesktopElement {
+    /// Which object it is.
+    #[must_use]
+    pub fn identity(&self) -> Identity {
+        match self {
+            Self::Element { runtime_id, .. } | Self::Unkept { runtime_id, .. } => {
+                Identity::element(runtime_id.clone())
+            }
+        }
+    }
+}
+
+impl InNoWindowTell {
+    /// Which object its element is.
+    #[must_use]
+    pub fn identity(&self) -> Identity {
+        Identity::element(self.runtime_id.clone())
+    }
+}
+
+impl IntoCore for ReaderDesktopElement {
+    type Core = DesktopElement;
+
+    fn into_core(self, by: &mut Holding<'_>) -> DesktopElement {
+        match self {
+            Self::Element { token, runtime_id } => DesktopElement::Element {
+                token: token.into_core(by),
+                runtime_id,
+            },
+            Self::Unkept {
+                runtime_id,
+                program,
+            } => DesktopElement::Unkept {
+                runtime_id,
+                program,
+            },
+        }
+    }
+}
+
+/// The UI Automation element an event of a follow names.
 #[derive(Debug)]
 pub enum Told {
     /// An element the reader keeps.

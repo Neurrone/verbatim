@@ -223,7 +223,7 @@ fn a_told_notification_carries_what_it_said() {
         activity: "save".to_owned(),
     };
     let mut tell = fixtures::uia(event, 1);
-    tell.window = Ok(Some(drain::window(9, 9, drain::TOP)));
+    tell.window = drain::window(9, 9, drain::TOP);
     let tell = ListenerTell::Uia {
         tell,
         checked: fixtures::checked(),

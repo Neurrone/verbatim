@@ -23,12 +23,12 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::fixtures::{self, request};
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
-use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
+use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     Answer, AppName, Cached, EventStamp, FromListener, Id, Keeper, ListenerResult, ListenerTell,
     NodeWindow, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads, ReaderChecked,
-    ReaderDesktopTell, ReaderKept, ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell,
-    ServedBy, Spent, Token, Worked, WorkerId,
+    ReaderDesktopElement, ReaderDesktopTell, ReaderKept, ReaderNodeRef, ReaderRef,
+    ReaderUiaFocusTell, ServedBy, Spent, Token, Worked, WorkerId,
 };
 use verbatim_reader_process::rig::{Element, Given, unopened};
 use verbatim_reading::event::{About, DesktopSaid, FoundEvent, PlacedElement};
@@ -182,9 +182,9 @@ fn focus_found(about: &About<DesktopSaid>, element: &'static str) -> FoundEvent<
 /// of it, by what it says.
 struct Expected {
     said: DesktopSaid,
-    element: ReaderTold,
+    element: ReaderDesktopElement,
     cached: Cached,
-    window: TellWindow,
+    window: Box<WindowFacts>,
     checked: ReaderChecked,
     process: ProcessKey,
     stamp: EventStamp,
@@ -203,14 +203,14 @@ impl From<Expected> for ListenerTell {
         } = expected;
         match said {
             DesktopSaid::Focus => {
-                let ReaderTold::Element { token, runtime_id } = element else {
+                let ReaderDesktopElement::Element { token, runtime_id } = element else {
                     panic!("a focus whose element is not kept is not told");
                 };
                 Self::UiaFocus(ReaderUiaFocusTell {
                     token,
                     runtime_id,
                     cached,
-                    window: window.expect("a focus's window").expect("a focus's window"),
+                    window,
                     checked,
                     process,
                     stamp,
@@ -241,12 +241,12 @@ fn focus_told(
 ) -> Expected {
     Expected {
         said: about.said.clone(),
-        element: ReaderTold::Element {
+        element: ReaderDesktopElement::Element {
             token: token(n),
             runtime_id: runtime_id(),
         },
         cached: Cached::default(),
-        window: Ok(Some(edit_facts())),
+        window: edit_facts(),
         checked: ReaderChecked {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: Some(Ok(true)),

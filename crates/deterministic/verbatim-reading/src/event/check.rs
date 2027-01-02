@@ -10,8 +10,10 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, TraceId, WindowHandle};
 #[cfg(any(test, feature = "rig"))]
 use verbatim_protocol::peer::Program;
-use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
-use verbatim_protocol::peer::{AppFailure, EventKind, Id, MergeKey, Merged, NoAnswer};
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{
+    AppFailure, AppName, EventKind, Id, MergeKey, Merged, NoAnswer, NoWindow,
+};
 use verbatim_rule_types::{
     EarlyRefusal, ListenerRules, ModuleName, Named, RuleId, RulesGeneration,
 };
@@ -108,32 +110,6 @@ pub struct UnplacedEvent<E> {
     pub why: NoWindow,
 }
 
-/// Why a check found no window for its event's element.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoWindow {
-    /// The element is in none.
-    InNone,
-    /// Its window had ended by the time it was read.
-    Ended,
-    /// The window could not be read.
-    Unread(NoAnswer),
-}
-
-impl NoWindow {
-    /// It as an event's tell says it: an element in no window, and one whose window has
-    /// ended, are both told with none.
-    ///
-    /// # Errors
-    ///
-    /// Why the window could not be read.
-    pub const fn told(self) -> TellWindow {
-        match self {
-            Self::InNone | Self::Ended => Ok(None),
-            Self::Unread(why) => Err(why),
-        }
-    }
-}
-
 /// An event whose element was found in its nearest window, with what else the check
 /// read.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
@@ -228,6 +204,20 @@ impl<E> PlacedElement<E> {
     #[must_use]
     pub fn into_element(self) -> UnopenedElement<E> {
         self.element
+    }
+
+    /// It let go of its window, with the window's facts, the name of the program that
+    /// owns it, as a reference to the element would give it, and the programs that
+    /// [`into_kept`](Self::into_kept) gives.
+    #[must_use]
+    pub fn into_unkept(self) -> (UnopenedElement<E>, Box<WindowFacts>, AppName, Programs) {
+        let Self {
+            element,
+            window,
+            programs,
+        } = self;
+        let owner = programs.place(&window).program.into_name();
+        (element, window, owner, programs.named())
     }
 
     /// It in its window, for its root to keep, with the window's facts and the programs
@@ -418,7 +408,7 @@ fn in_window<P: Apis>(
     let read = read.filter(|_| kept.is_empty());
     let (window, programs) = window_found(platform, window, read)
         .map_err(|error| NoWindow::Unread(error.into_message("an event's window facts")))?
-        .ok_or(NoWindow::Ended)?;
+        .ok_or(NoWindow::InNone)?;
     let keyboard_focus = if focus {
         focus_read(about, platform, element)
     } else {

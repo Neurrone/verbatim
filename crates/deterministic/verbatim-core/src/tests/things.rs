@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 use verbatim_protocol::peer::{
-    DesktopEvent, DesktopTell, Id, Keeper, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
-    ProgramOf, ReaderDesktopTell, ReaderRef, ReaderTold, ServedBy, fixtures,
+    AppName, DesktopEvent, DesktopTell, Id, Keeper, NoWindow, NodeWindow, PeerGeneration,
+    ProcessKey, ProcessRun, ProgramOf, ReaderDesktopElement, ReaderDesktopTell, ReaderRef,
+    ServedBy, fixtures,
 };
 
 use super::effects::{at, just_under, plan};
@@ -41,18 +42,18 @@ fn rules() -> Arc<Generation> {
 /// An event of the other application's, in window 7, whose top-level window
 /// is 8 and root owner 9, as Core's jobs see it. It names `object`, which
 /// `reader` sent.
-fn event(reader: PeerGeneration, object: ReaderTold) -> Event {
+fn event(reader: PeerGeneration, object: ReaderDesktopElement) -> Event {
     Event::listened(told(reader, object), rules())
 }
 
 /// The same, as told.
-fn told(reader: PeerGeneration, object: ReaderTold) -> DesktopTell {
+fn told(reader: PeerGeneration, object: ReaderDesktopElement) -> DesktopTell {
     let mut facts = fixtures::window_of_class(7, "Window");
     facts.root.handle = WindowHandle::of::<8>();
     facts.root_owner.handle = WindowHandle::of::<9>();
     let tell = ReaderDesktopTell {
         element: object,
-        window: Ok(Some(facts)),
+        window: facts,
         process: ProcessKey::Run(super::rig::run(50)),
         ..fixtures::uia(DesktopEvent::ElementSelected, 1)
     };
@@ -70,29 +71,28 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
             None => ReaderRef::sent(Id::mint(Keeper::Root, 1), None),
         };
         let runtime_id = runtime_id();
-        Thing::from(&event(listener, ReaderTold::Element { token, runtime_id }))
+        Thing::from(&event(
+            listener,
+            ReaderDesktopElement::Element { token, runtime_id },
+        ))
     };
     // A node as the application's outpost sends it.
     let node = fixtures::held(app, fixtures::node(1, 2));
     let runtime_id = runtime_id();
-    let followed = ReaderTold::Followed { runtime_id };
-    let mut nowhere = told(
-        listener,
-        ReaderTold::Followed {
-            runtime_id: fixtures::element_key(&[42]),
-        },
-    );
-    nowhere.window = Ok(None);
-    let nowhere = Event::listened(nowhere, rules());
+    let program = AppName::NotRead;
+    let unkept = ReaderDesktopElement::Unkept {
+        runtime_id,
+        program,
+    };
+    let other = fixtures::program(super::rig::run(50));
+    let nowhere = (NoWindow::InNone, other);
+    let nowhere = fixtures::uia_in_no_window(DesktopEvent::ElementSelected, 1, nowhere);
+    let nowhere = Event::in_no_window(nowhere, rules());
     for (about, peer, window) in [
         (Thing::from(&node), APP.peer(), Some(2)),
         (element(Some(3)), APP.peer(), Some(3)),
         (element(None), OTHER.peer(), Some(7)),
-        (
-            Thing::from(&event(listener, followed)),
-            OTHER.peer(),
-            Some(7),
-        ),
+        (Thing::from(&event(listener, unkept)), OTHER.peer(), Some(7)),
         (Thing::from(&nowhere), OTHER.peer(), None),
         (Thing::from(&at(OTHER, 5)), OTHER.peer(), Some(5)),
         (Thing::plain(), Peer::Listener, None),
@@ -117,8 +117,9 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
 /// Core judges by each fact of it.
 #[test]
 fn an_events_window_is_the_one_it_was_found_in() {
-    let msaa = ReaderTold::Followed {
+    let msaa = ReaderDesktopElement::Unkept {
         runtime_id: fixtures::element_key(&[42]),
+        program: AppName::NotRead,
     };
     let rig = Rig::new();
     let tell = event(rig.generation(Peer::Listener), msaa);

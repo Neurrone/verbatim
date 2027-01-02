@@ -7,9 +7,9 @@ use std::sync::Arc;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    Cached, CoreRef, DesktopEvent, DesktopTell, EventKind, FollowedEvent, FollowedTell, HungTell,
-    Identity, NoAnswer, NodeWindow, OutpostTell, ProcessKey, TerminalTell, Token, Told,
-    UiaFocusTell, WinEvent, tell::Changed,
+    Cached, CoreRef, DesktopElement, DesktopEvent, DesktopTell, EventKind, FollowedEvent,
+    FollowedTell, HungTell, Identity, InNoWindowTell, NoAnswer, NoWindow, NodeWindow, OutpostTell,
+    ProcessKey, TerminalTell, Token, UiaFocusTell, WinEvent, tell::Changed,
 };
 
 use super::event_names::Named;
@@ -333,7 +333,30 @@ impl Event {
         Self::of_hung((window, program), EventObject::Msaa(object), rules)
     }
 
-    /// The listener's UI Automation event `tell`, about its element.
+    /// The listener's UI Automation event `tell`, about its element in no window.
+    pub(crate) fn in_no_window(tell: InNoWindowTell, rules: Arc<Generation>) -> Self {
+        let object = EventObject::Followed(tell.identity());
+        let InNoWindowTell {
+            event,
+            cached,
+            why,
+            program,
+            ..
+        } = tell;
+        Self {
+            said: Said::UiaDesktop(event),
+            program: program.key,
+            window: match why {
+                NoWindow::InNone => Ok(None),
+                NoWindow::Unread(why) => Err(why),
+            },
+            cached,
+            rules,
+            object,
+        }
+    }
+
+    /// The listener's UI Automation event `tell`, about its element in its window.
     pub(crate) fn listened(tell: DesktopTell, rules: Arc<Generation>) -> Self {
         let DesktopTell {
             event,
@@ -346,7 +369,7 @@ impl Event {
         Self {
             said: Said::UiaDesktop(event),
             program: process,
-            window,
+            window: Ok(Some(window)),
             cached,
             rules,
             object: EventObject::element(element),
@@ -356,11 +379,13 @@ impl Event {
 
 impl EventObject {
     /// The element `told` names.
-    pub(crate) fn element(told: Told) -> Self {
+    pub(crate) fn element(told: DesktopElement) -> Self {
         let identity = told.identity();
         match told {
-            Told::Element { token, .. } => Self::Element(EventElement { token, identity }),
-            Told::Followed { .. } => Self::Followed(identity),
+            DesktopElement::Element { token, .. } => {
+                Self::Element(EventElement { token, identity })
+            }
+            DesktopElement::Unkept { .. } => Self::Followed(identity),
         }
     }
 }

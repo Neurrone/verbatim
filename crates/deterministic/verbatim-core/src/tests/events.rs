@@ -6,7 +6,7 @@ mod lists;
 mod raised;
 mod values;
 
-use verbatim_protocol::peer::{Told, Unanswered, fixtures};
+use verbatim_protocol::peer::{DesktopElement, Unanswered, fixtures};
 
 use super::rig::Rig;
 use crate::probe::{self, EntryScript, Why};
@@ -51,7 +51,10 @@ fn top(event: u32) -> [Decision; 2] {
 /// An event's element that its reader keeps nothing for.
 pub(super) fn unkept() -> On {
     let runtime_id = fixtures::element_key(&[42, 1]);
-    On::Element(crate::EventObject::element(Told::Followed { runtime_id }))
+    On::Element(crate::EventObject::element(DesktopElement::Unkept {
+        runtime_id,
+        program: verbatim_protocol::peer::AppName::NotRead,
+    }))
 }
 
 /// The log's kind of control of an event about an event's object.

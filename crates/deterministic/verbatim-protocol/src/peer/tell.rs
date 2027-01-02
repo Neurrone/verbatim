@@ -9,6 +9,7 @@
 mod event_kinds;
 pub mod event_source;
 mod held;
+mod window_found;
 
 use std::borrow::Cow;
 
@@ -18,7 +19,7 @@ use verbatim_names_ids::NamesIds;
 use super::failure::NoAnswer;
 use super::ids::names_no_ids;
 use super::message::{Time, Worked};
-use super::program::ProcessKey;
+use super::program::{AppName, ProcessKey, Program};
 use super::read::Cached;
 use super::reference::{ReaderRef, Token, UiaNode};
 use super::window::{TellWindow, WindowFacts};
@@ -171,18 +172,19 @@ pub struct ReaderUiaFocusTell {
     pub stamp: EventStamp,
 }
 
-/// A UI Automation event of the desktop's other than a focus, from the
-/// listener.
+/// A UI Automation event of the desktop's other than a focus, of an element
+/// that the listener found in a window.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct ReaderDesktopTell {
     /// What happened, with what its kind brings.
     pub event: DesktopEvent,
     /// The element.
-    pub element: ReaderTold,
+    pub element: ReaderDesktopElement,
     /// The values cached with it.
     pub cached: Cached,
     /// The window it is judged by, with the facts it is judged on.
-    pub window: TellWindow,
+    #[serde(with = "window_found")]
+    pub window: Box<WindowFacts>,
     /// The program that serves it.
     pub process: ProcessKey,
     /// What the reader's callback stamped on it.
@@ -197,6 +199,48 @@ impl ReaderDesktopTell {
         let of = Merged::element(self.element.runtime_id());
         MergeKey::of(self.event.kind(), None, of)
     }
+}
+
+/// A UI Automation event of the desktop's other than a focus, of an element
+/// that the listener found in no window. The listener keeps nothing of it, since
+/// Core could ask nothing of it.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct InNoWindowTell {
+    /// What happened, with what its kind brings.
+    pub event: DesktopEvent,
+    /// The element's runtime id.
+    pub runtime_id: ElementKey,
+    /// The values cached with it.
+    pub cached: Cached,
+    /// Why there is no window.
+    pub why: NoWindow,
+    /// The program that serves the element, by which it is judged, as no window
+    /// has an owner here.
+    pub program: Program,
+    /// The one worker job that looked for the window.
+    pub worked: Worked,
+    /// What the reader's callback stamped on it.
+    #[serde(flatten)]
+    pub stamp: EventStamp,
+}
+
+impl InNoWindowTell {
+    /// The event's key, `None` for one never merged: what the event would have
+    /// in a window, so that a newer one replaces a waiting one of either.
+    #[must_use]
+    pub fn merge_key(&self) -> Option<MergeKey<'_>> {
+        let of = Merged::element(&self.runtime_id);
+        MergeKey::of(self.event.kind(), None, of)
+    }
+}
+
+/// Why the listener found no window for an event's element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoWindow {
+    /// The element is in none, or its window had ended by the time it was read.
+    InNone,
+    /// The window could not be read.
+    Unread(NoAnswer),
 }
 
 /// A UI Automation event of a followed element, from an outpost.
@@ -289,6 +333,8 @@ pub enum ListenerTell {
         /// What the listener found.
         checked: ReaderChecked,
     },
+    /// The same of an element in no window.
+    UiaInNoWindow(InNoWindowTell),
     /// A UI Automation event's window was hung.
     Hung(HungTell),
 }
@@ -301,6 +347,7 @@ impl ListenerTell {
             Self::WinEvent(tell) => tell.stamp,
             Self::UiaFocus(tell) => tell.stamp,
             Self::Uia { tell, .. } => tell.stamp,
+            Self::UiaInNoWindow(tell) => tell.stamp,
             Self::Hung(tell) => tell.stamp,
         }
     }
@@ -313,6 +360,7 @@ impl ListenerTell {
             Self::WinEvent(_) => None,
             Self::UiaFocus(tell) => Some(tell.process),
             Self::Uia { tell, .. } => Some(tell.process),
+            Self::UiaInNoWindow(tell) => Some(tell.program.key),
             Self::Hung(tell) => Some(tell.process),
         }
     }
@@ -324,6 +372,7 @@ impl ListenerTell {
             Self::WinEvent(tell) => tell.event.kind(),
             Self::UiaFocus(_) => EventKind::UiaFocus,
             Self::Uia { tell, .. } => tell.event.kind(),
+            Self::UiaInNoWindow(tell) => tell.event.kind(),
             Self::Hung(_) => EventKind::HungWindow,
         }
     }
@@ -335,6 +384,7 @@ impl ListenerTell {
             Self::WinEvent(tell) => tell.merge_key(),
             Self::UiaFocus(_) => None,
             Self::Uia { tell, .. } => tell.merge_key(),
+            Self::UiaInNoWindow(tell) => tell.merge_key(),
             Self::Hung(tell) => tell.merge_key(),
         }
     }
@@ -395,7 +445,38 @@ impl ReaderOutpostTell {
     }
 }
 
-/// The UI Automation element an event other than a focus names.
+/// The element of a desktop event, which the listener found in a window.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub enum ReaderDesktopElement {
+    /// An element the listener keeps, whose reference names its window's program.
+    Element {
+        /// It.
+        token: ReaderRef<Token>,
+        /// Its runtime id.
+        runtime_id: ElementKey,
+    },
+    /// A progress bar, which the listener does not keep, as its change is spoken
+    /// from what came with it.
+    Unkept {
+        /// Its runtime id.
+        runtime_id: ElementKey,
+        /// The name of the program that owns its window, which for a console
+        /// window is not the one that serves it.
+        program: AppName,
+    },
+}
+
+impl ReaderDesktopElement {
+    /// Its runtime id.
+    #[must_use]
+    pub const fn runtime_id(&self) -> &ElementKey {
+        match self {
+            Self::Element { runtime_id, .. } | Self::Unkept { runtime_id, .. } => runtime_id,
+        }
+    }
+}
+
+/// The UI Automation element an event of a follow names.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum ReaderTold {
     /// An element the reader keeps.
@@ -525,6 +606,8 @@ names_no_ids!(
     ElementKey,
     EventStamp,
     WinEventTell,
+    InNoWindowTell,
+    AppName,
     DesktopEvent,
     FollowedEvent
 );
@@ -688,6 +771,40 @@ mod tests {
             (terminal.kind(), terminal.program()),
             (EventKind::TerminalChanged, run)
         );
+    }
+
+    /// An event of an element in a window and one in no window have one key, so the
+    /// newer of them replaces the other.
+    #[test]
+    fn an_event_in_a_window_and_one_in_none_have_one_merge_key() {
+        use super::super::fixtures::{RUN, program, uia, uia_in_no_window};
+        let none = (NoWindow::InNone, program(RUN));
+        let in_none = |event, id| uia_in_no_window(event, id, none.clone());
+        let selected = uia(DesktopEvent::ElementSelected, 7);
+        let same = in_none(DesktopEvent::ElementSelected, 7);
+        assert!(same.merge_key().is_some());
+        assert_eq!(selected.merge_key(), same.merge_key());
+        for other in [
+            in_none(DesktopEvent::ElementSelected, 8),
+            in_none(DesktopEvent::LayoutInvalidated, 7),
+        ] {
+            assert_ne!(selected.merge_key(), other.merge_key());
+        }
+        assert_eq!(in_none(DesktopEvent::MenuOpened, 7).merge_key(), None);
+    }
+
+    /// A tell of an element in a window does not decode without the window's facts.
+    #[test]
+    fn a_tell_in_a_window_does_not_decode_with_none() {
+        let tell = super::super::fixtures::uia(DesktopEvent::ElementSelected, 7);
+        let mut wire = serde_json::to_value(&tell).unwrap();
+        let read = |wire| serde_json::from_value::<ReaderDesktopTell>(wire);
+        assert!(read(wire.clone()).is_ok());
+        for none in [Ok(None), Err(NoAnswer::Gone)] {
+            let none: TellWindow = none;
+            wire["window"] = serde_json::to_value(none).unwrap();
+            assert!(read(wire.clone()).is_err(), "{wire}");
+        }
     }
 
     /// A thread of 0 is none reported, never a thread.

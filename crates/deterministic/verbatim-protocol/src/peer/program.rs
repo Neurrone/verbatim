@@ -171,6 +171,16 @@ pub enum ProgramOf {
 }
 
 impl ProgramOf {
+    /// Its name alone, for a message that has no use for its key: `NotRead` also for a
+    /// program that was not read.
+    #[must_use]
+    pub fn into_name(self) -> AppName {
+        match self {
+            Self::Owner(program) => program.name,
+            Self::Unreadable | Self::NotRead => AppName::NotRead,
+        }
+    }
+
     /// Its name, by which rules are narrowed to it: `None` for one that was not
     /// read, or has none.
     #[must_use]

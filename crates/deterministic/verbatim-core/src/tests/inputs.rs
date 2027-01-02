@@ -12,7 +12,7 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NoAnswer, NodeWindow, Outcome,
     PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, ReaderChecked,
-    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTold, Reading,
+    ReaderDesktopElement, ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, Reading,
     RequestNumber, Time, fixtures, step,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
@@ -83,7 +83,7 @@ impl Rig {
         let ListenerTell::Uia { tell, .. } = &mut told else {
             panic!("{kind:?} is of no element that merges")
         };
-        let ReaderTold::Element { runtime_id, .. } = &mut tell.element else {
+        let ReaderDesktopElement::Element { runtime_id, .. } = &mut tell.element else {
             unreachable!("the fixture keeps its element")
         };
         *runtime_id = fixtures::told(first).runtime_id().clone();

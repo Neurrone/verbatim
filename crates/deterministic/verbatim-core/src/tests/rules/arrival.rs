@@ -131,17 +131,11 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
             ..tell
         })
     };
-    let notified = |window| {
-        let event = DesktopEvent::Notification {
-            text: "Saved".to_owned(),
-            kind: NotificationKind::ActionCompleted,
-            processing: NotificationProcessing::ImportantAll,
-            activity: "save".to_owned(),
-        };
-        let mut tell = fixtures::uia(event, 7);
+    let in_window = || {
+        let mut tell = fixtures::uia(saved(), 7);
         tell.cached = bringing(&tell.cached);
-        tell.window = window;
-        tell.element = fixtures::told_in(7, placed_in());
+        tell.window = fixtures::window_of_class(1, "RAIL_WINDOW");
+        tell.element = fixtures::desktop_element(7, placed_in());
         let checked = fixtures::checked();
         ListenerTell::Uia { tell, checked }
     };
@@ -150,7 +144,6 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
             format!("backend = \"uia\"\n[event-rules.match]\nkind = \"{kind}\"\n{matched}");
         is_refused(refusal("[\"app40\"]", &matched, Origin::Installed), tell)
     };
-    let in_window = || notified(Ok(Some(fixtures::window_of_class(1, "RAIL_WINDOW"))));
     for (matched, wanted) in [
         ("name = \"Pear\"", true),
         ("name = \"Apple\"", false),
@@ -177,8 +170,12 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
     // Of an event in no window that is known; of one whose window closed as the
     // listener looked for it, not even that it has no parent.
     let missing = "parent-window-class.missing = true";
-    assert!(judged("notification", missing, notified(Ok(None))));
-    let closed = || notified(Err(NoAnswer::Gone));
+    assert!(judged(
+        "notification",
+        missing,
+        in_no_window(NoWindow::InNone)
+    ));
+    let closed = || in_no_window(NoWindow::Unread(NoAnswer::Gone));
     assert!(!judged("notification", missing, closed()));
     // A rule on its window leaves it, so it is queued as any other.
     let mut rig = Rig::listening_with(&[]);
@@ -272,7 +269,7 @@ fn a_rule_takes_an_event_from_any_source() {
     let alert = || win(EventKind::Alert, msaa::client(0));
     let selected = || {
         let mut tell = fixtures::uia(DesktopEvent::ElementSelected, 7);
-        tell.window = Ok(Some(behind()));
+        tell.window = behind();
         let checked = fixtures::checked();
         ListenerTell::Uia { tell, checked }
     };
@@ -358,4 +355,57 @@ fn a_show_of_a_windows_own_part_is_refused_though_a_rule_takes_it() {
         drop(drain::accepts(&mut rig, &[9]).all());
         assert_eq!(rig.decided(), fate, "{object}");
     }
+}
+
+/// A refusal that names a program is tried on a notification in no window, whose
+/// program is the one that serves it. Of one whose name was not read, only a rule for
+/// every program is.
+#[test]
+fn a_programs_refusal_is_tried_on_a_notification_in_no_window() {
+    let refused = |applications: &str, program: Program| {
+        let matched = "backend = \"uia\"\n[event-rules.match]\nkind = \"notification\"\n\
+                       activity = \"save\"";
+        let module = refusal(applications, matched, Origin::Installed);
+        let tell = fixtures::uia_in_no_window(saved(), 7, (NoWindow::InNone, program));
+        is_refused(module, ListenerTell::UiaInNoWindow(tell))
+    };
+    let app = || named(ProcessKey::Run(APP.run()));
+    let unnamed = || fixtures::program(APP.run());
+    for (applications, by_name, without) in [
+        ("\"any\"", true, true),
+        ("[\"app40\"]", true, false),
+        ("[\"app50\"]", false, false),
+    ] {
+        assert_eq!(refused(applications, app()), by_name, "{applications}");
+        assert_eq!(refused(applications, unnamed()), without, "{applications}");
+    }
+}
+
+/// An event in no window whose reader broke its own rule as it looked for one is
+/// judged by no rule and dropped.
+#[test]
+fn an_event_whose_window_read_broke_is_dropped() {
+    let mut rig = Rig::listening_with(&[]);
+    rig.decided();
+    let why = NoWindow::Unread(NoAnswer::Defect);
+    drop(rig.heard(in_no_window(why)));
+    drop(rig.pass(PUMP_MAX_DELAY));
+    assert_eq!(rig.decided(), ["dropped ReaderBroke"]);
+    assert_eq!(events(&mut rig), 0);
+}
+
+/// A notification that a file was saved.
+fn saved() -> DesktopEvent {
+    DesktopEvent::Notification {
+        text: "Saved".to_owned(),
+        kind: NotificationKind::ActionCompleted,
+        processing: NotificationProcessing::ImportantAll,
+        activity: "save".to_owned(),
+    }
+}
+
+/// The same of an element in no window, which the first application serves.
+fn in_no_window(why: NoWindow) -> ListenerTell {
+    let program = named(ProcessKey::Run(APP.run()));
+    ListenerTell::UiaInNoWindow(fixtures::uia_in_no_window(saved(), 7, (why, program)))
 }

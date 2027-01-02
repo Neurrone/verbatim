@@ -16,8 +16,8 @@ use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{DesktopEvent, ListenerTell, ReaderDesktopTell};
 use verbatim_protocol::peer::{
-    NotRead, Outcome, Plan, ProcessKey, ReaderTold, RequestNumber, ServedBy, Unanswered, fixtures,
-    step,
+    NotRead, Outcome, Plan, ProcessKey, ReaderDesktopElement, RequestNumber, ServedBy, Unanswered,
+    fixtures, step,
 };
 
 use super::effects::{at, just_under, plan};
@@ -684,7 +684,7 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 fn hears(rig: &mut Rig, program: u32, window: u64) {
     let tell = ReaderDesktopTell {
         process: ProcessKey::Run(super::rig::run(program)),
-        element: ReaderTold::Element {
+        element: ReaderDesktopElement::Element {
             token: fixtures::sent(window, window),
             runtime_id: fixtures::element_key(&[42]),
         },

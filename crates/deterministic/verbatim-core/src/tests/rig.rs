@@ -650,6 +650,7 @@ impl Rig {
                 ListenerTell::WinEvent(tell) => &mut tell.stamp.trace,
                 ListenerTell::UiaFocus(tell) => &mut tell.stamp.trace,
                 ListenerTell::Uia { tell, .. } => &mut tell.stamp.trace,
+                ListenerTell::UiaInNoWindow(tell) => &mut tell.stamp.trace,
                 ListenerTell::Hung(tell) => &mut tell.stamp.trace,
             },
             Said::Outpost(FromOutpost::Event { tell, .. }) => match &mut **tell {

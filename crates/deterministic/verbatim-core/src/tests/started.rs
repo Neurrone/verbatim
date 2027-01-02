@@ -78,7 +78,7 @@ fn an_events_entry_names_its_kind_and_place_on_its_trace() {
     assert_eq!((started.trace(), started.at()), (rig.told[0], rig.now));
     assert_eq!(
         rig.starts(),
-        ["UI Automation element selected, UI Automation element selected, program 40"]
+        ["UI Automation element selected, UI Automation element selected, window 1 of 40"]
     );
     let mut rig = Rig::listening_with(&[APP]);
     rig.starts();

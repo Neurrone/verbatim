@@ -18,8 +18,8 @@ use verbatim_model::{
 };
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    AppFailure, Cached, CachedId, Changed, DesktopEvent, DesktopKind, EventKind, EventStamp,
-    FollowedEvent, FollowedKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
+    AppFailure, AppName, Cached, CachedId, Changed, DesktopEvent, DesktopKind, EventKind,
+    EventStamp, FollowedEvent, FollowedKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
     PropertyReads, ServedBy, Time, UiaForRules, UiaProperty,
 };
 
@@ -35,9 +35,7 @@ use verbatim_windows_calls::api::{
     ClockApi, Missed, Misses, ProcessApi, UiaCallback, WindowsApi, Witnessed,
 };
 
-pub use check::{
-    CheckedEvent, EventCheck, FoundEvent, NoWindow, PlacedElement, RefusedBy, UnplacedEvent,
-};
+pub use check::{CheckedEvent, EventCheck, FoundEvent, PlacedElement, RefusedBy, UnplacedEvent};
 
 /// An event that says `S`, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
@@ -358,6 +356,19 @@ pub(crate) fn named_programs(programs: &mut Programs, window: &NodeWindow, reads
 }
 
 impl<S> About<S> {
+    /// The program `process`, which is told as the event's, with the name its
+    /// callback read: none for a process that had ended by then, or when the one
+    /// told is another run of its id.
+    #[must_use]
+    pub fn told_program(&self, process: ProcessKey) -> Program {
+        let read = self.program.as_ref();
+        let read = read.filter(|program| program.key == process);
+        read.cloned().unwrap_or(Program {
+            key: process,
+            name: AppName::NotRead,
+        })
+    }
+
     /// The report that its window is hung, if it is, of the program
     /// `process`. No reader keeps a mark of one: Core alone judges when a
     /// stall begins and ends.

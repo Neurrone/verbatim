@@ -332,7 +332,7 @@ fn a_verdict_no_longer_standing_is_dropped_at_the_next_write() {
     // Another window's probe, which is written, and drops the first.
     let probe = crate::tests::inputs::probe(WINDOW + 1, ProviderAnswer::NoProvider, rig.now.0);
     let tell = ReaderDesktopTell {
-        window: Ok(Some(fixtures::window_of_class(WINDOW + 1, UNDECIDED))),
+        window: fixtures::window_of_class(WINDOW + 1, UNDECIDED),
         ..fixtures::uia(DesktopEvent::ElementSelected, 3)
     };
     let checked = crate::tests::inputs::checked(Some(probe));
@@ -502,7 +502,7 @@ fn the_probe_of_a_tell_that_is_no_focus_is_written_as_it_arrives() {
     let mut rig = Rig::listening_with(&[APP]);
     let probe = crate::tests::inputs::probe(WINDOW, ProviderAnswer::NoProvider, rig.now.0);
     let tell = ReaderDesktopTell {
-        window: Ok(Some(undecided())),
+        window: undecided(),
         ..fixtures::uia(DesktopEvent::ElementSelected, 3)
     };
     let checked = crate::tests::inputs::checked(Some(probe));

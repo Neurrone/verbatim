@@ -14,8 +14,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    Cached, CoreRef, DesktopEvent, DesktopTell, NoAnswer, Token, Told, UiaFocusTell, UiaForRules,
-    WinEvent, WinEventTell,
+    Cached, CoreRef, DesktopElement, DesktopEvent, DesktopTell, InNoWindowTell, NoAnswer, NoWindow,
+    Token, UiaFocusTell, UiaForRules, WinEvent, WinEventTell,
 };
 use verbatim_rule_matcher::Happened;
 use verbatim_rule_types::{EventRule, ModuleName, ProgramName, Rule, UiaPlainKind};
@@ -64,9 +64,24 @@ impl<'a> NearWindow<'a> {
         Some(match window {
             Ok(Some(facts)) => Self::Of(facts),
             Ok(None) => Self::None,
-            Err(NoAnswer::Gone | NoAnswer::Failed(_)) => Self::NotFound,
-            Err(NoAnswer::Defect) => return None,
+            Err(why) => return Self::unread(*why),
         })
+    }
+
+    /// The window the listener found none for, `None` as in [`Self::told`].
+    const fn in_none(why: NoWindow) -> Option<Self> {
+        match why {
+            NoWindow::InNone => Some(Self::None),
+            NoWindow::Unread(why) => Self::unread(why),
+        }
+    }
+
+    /// A window whose read has no answer, `None` as in [`Self::told`].
+    const fn unread(why: NoAnswer) -> Option<Self> {
+        match why {
+            NoAnswer::Gone | NoAnswer::Failed(_) => Some(Self::NotFound),
+            NoAnswer::Defect => None,
+        }
     }
 
     /// Its facts, if they were read.
@@ -147,10 +162,12 @@ enum Of<'a> {
     },
     /// A UI Automation focus.
     Focus(&'a UiaFocusTell),
-    /// Another UI Automation event, whose window is the tell's as
-    /// [`NearWindow::told`] reads it.
-    Uia {
-        tell: &'a DesktopTell,
+    /// Another UI Automation event, of an element in a window.
+    Uia(&'a DesktopTell),
+    /// The same of one in no window, which is the tell's as [`NearWindow::in_none`]
+    /// reads it.
+    UiaInNoWindow {
+        tell: &'a InNoWindowTell,
         window: NearWindow<'a>,
     },
 }
@@ -188,10 +205,10 @@ impl<'a> Arrived<'a> {
         Self(Of::Focus(tell))
     }
 
-    /// The UI Automation event of `tell`, `None` where [`NearWindow::told`] has none.
-    fn uia(tell: &'a DesktopTell) -> Option<Self> {
-        let window = NearWindow::told(&tell.window)?;
-        Some(Self(Of::Uia { tell, window }))
+    /// The UI Automation event of `tell`, `None` where [`NearWindow::in_none`] has none.
+    fn in_no_window(tell: &'a InNoWindowTell) -> Option<Self> {
+        let window = NearWindow::in_none(tell.why)?;
+        Some(Self(Of::UiaInNoWindow { tell, window }))
     }
 
     /// What the rules know of it, `None` for a kind that no rule can name.
@@ -199,7 +216,8 @@ impl<'a> Arrived<'a> {
         match self.0 {
             Of::WinEvent { tell, .. } => msaa(tell),
             Of::Focus(_) => Some(Happened::Uia(UiaPlainKind::Focus)),
-            Of::Uia { tell, .. } => uia(&tell.event),
+            Of::Uia(tell) => uia(&tell.event),
+            Of::UiaInNoWindow { tell, .. } => uia(&tell.event),
         }
     }
 
@@ -208,7 +226,8 @@ impl<'a> Arrived<'a> {
         match self.0 {
             Of::WinEvent { tell, .. } => Named::tested(tell.event.kind(), None),
             Of::Focus(_) => Some(Named::GainFocus),
-            Of::Uia { tell, .. } => Named::tested(tell.event.kind(), None),
+            Of::Uia(tell) => Named::tested(tell.event.kind(), None),
+            Of::UiaInNoWindow { tell, .. } => Named::tested(tell.event.kind(), None),
         }
     }
 
@@ -220,11 +239,13 @@ impl<'a> Arrived<'a> {
                 HookWindow::Gone => NearWindow::NotFound,
             },
             Of::Focus(tell) => NearWindow::Of(&tell.window),
-            Of::Uia { window, .. } => window,
+            Of::Uia(tell) => NearWindow::Of(&tell.window),
+            Of::UiaInNoWindow { window, .. } => window,
         }
     }
 
-    /// The program its window is of, `None` where that is not known, when only the
+    /// The program its window is of, or for an element in no window the one that serves
+    /// it, `None` where that is not known, when only the
     /// rules for every program are tried on it.
     pub(in crate::machinery) fn program(&self) -> Option<&'a ProgramName> {
         match self.0 {
@@ -233,10 +254,11 @@ impl<'a> Arrived<'a> {
                 HookWindow::Gone => None,
             },
             Of::Focus(tell) => placed_in(&tell.token),
-            Of::Uia { tell, .. } => match &tell.element {
-                Told::Element { token, .. } => placed_in(token),
-                Told::Followed { .. } => None,
+            Of::Uia(tell) => match &tell.element {
+                DesktopElement::Element { token, .. } => placed_in(token),
+                DesktopElement::Unkept { program, .. } => program.read(),
             },
+            Of::UiaInNoWindow { tell, .. } => tell.program.name.read(),
         }
     }
 
@@ -245,7 +267,8 @@ impl<'a> Arrived<'a> {
         match self.0 {
             Of::WinEvent { .. } => None,
             Of::Focus(tell) => Some(&tell.cached),
-            Of::Uia { tell, .. } => Some(&tell.cached),
+            Of::Uia(tell) => Some(&tell.cached),
+            Of::UiaInNoWindow { tell, .. } => Some(&tell.cached),
         }
     }
 }
@@ -342,7 +365,8 @@ impl Passed<'_> {
                 ..
             }
             | Of::Focus(_)
-            | Of::Uia { .. } => {
+            | Of::Uia(_)
+            | Of::UiaInNoWindow { .. } => {
                 let facts = self.event.window().facts();
                 let requested = Requested::default();
                 should_accept(event, facts, background, &requested)
@@ -373,12 +397,13 @@ impl Passed<'_> {
     pub(in crate::machinery) fn in_front(&self) -> Option<CameToFront> {
         match self.event.0 {
             Of::WinEvent { tell, .. } => CameToFront::told(tell),
-            Of::Focus(_) | Of::Uia { .. } => None,
+            Of::Focus(_) | Of::Uia(_) | Of::UiaInNoWindow { .. } => None,
         }
     }
 }
 
-/// Judges a listener's UI Automation event other than a focus as it arrives, by
+/// Judges a listener's UI Automation event other than a focus, of an element in a
+/// window, as it arrives, by
 /// the rules of `by` and by acceptance (`UIAHandler/__init__.py` 819 to 832). The
 /// listener's callback drops were made before it told. `Ok` has what a rule did to
 /// have it taken, and `Err` is why nothing is queued for it.
@@ -387,7 +412,16 @@ pub(in crate::machinery) fn uia_event(
     by: &Generation,
     background: Background,
 ) -> Result<Option<Decision>, Decision> {
-    let Some(arrived) = Arrived::uia(tell) else {
+    rules(Arrived(Of::Uia(tell)), by)?.accept(background)
+}
+
+/// The same of an element in no window.
+pub(in crate::machinery) fn uia_in_no_window(
+    tell: &InNoWindowTell,
+    by: &Generation,
+    background: Background,
+) -> Result<Option<Decision>, Decision> {
+    let Some(arrived) = Arrived::in_no_window(tell) else {
         return Err(Decision::Dropped(Dropped::ReaderBroke));
     };
     rules(arrived, by)?.accept(background)

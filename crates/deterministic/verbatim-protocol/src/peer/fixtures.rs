@@ -20,9 +20,9 @@ use super::reference::{
 };
 use super::subject::{Slot, Subject, SubjectSeal};
 use super::tell::{
-    DesktopEvent, EventKind, EventStamp, EventThread, FollowedEvent, HungTell, ListenerTell,
-    ReaderChecked, ReaderDesktopTell, ReaderFollowedTell, ReaderOutpostTell, ReaderTold,
-    ReaderUiaFocusTell, WinEvent, WinEventTell,
+    DesktopEvent, EventKind, EventStamp, EventThread, FollowedEvent, HungTell, InNoWindowTell,
+    ListenerTell, NoWindow, ReaderChecked, ReaderDesktopElement, ReaderDesktopTell,
+    ReaderFollowedTell, ReaderOutpostTell, ReaderTold, ReaderUiaFocusTell, WinEvent, WinEventTell,
 };
 use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
@@ -389,16 +389,54 @@ pub const fn stamp_at(at: Time) -> EventStamp {
     EventStamp { at, trace: TRACE }
 }
 
+/// The element the listener keeps as token `token`, whose nearest window is
+/// `window`, as a desktop event names it.
+#[must_use]
+pub fn desktop_element(token: u64, window: NodeWindow) -> ReaderDesktopElement {
+    ReaderDesktopElement::Element {
+        runtime_id: told(token).runtime_id().clone(),
+        token: token_in(token, window),
+    }
+}
+
 /// A UI Automation event of the desktop's of process 40, on an element the
-/// reader keeps as token `token`, in no window.
+/// listener keeps as token `token`, or for a progress bar's change keeps nothing
+/// for, in window 1, which is in front.
 #[must_use]
 pub fn uia(event: DesktopEvent, token: u64) -> ReaderDesktopTell {
+    let element = if event.kind() == EventKind::UiaProgress {
+        ReaderDesktopElement::Unkept {
+            runtime_id: told(token).runtime_id().clone(),
+            program: AppName::NotRead,
+        }
+    } else {
+        desktop_element(token, window(1))
+    };
     ReaderDesktopTell {
         cached: cached(event.kind()),
         event,
-        element: told(token),
-        window: Ok(None),
+        element,
+        window: window_of_class(1, "Window"),
         process: ProcessKey::Run(RUN),
+        stamp: STAMP,
+    }
+}
+
+/// A UI Automation event of the desktop's of the program `program`, on an element
+/// in no window, of runtime id 42, `id`.
+#[must_use]
+pub fn uia_in_no_window(
+    event: DesktopEvent,
+    id: i32,
+    (why, program): (NoWindow, Program),
+) -> InNoWindowTell {
+    InNoWindowTell {
+        cached: cached(event.kind()),
+        event,
+        runtime_id: element_key(&[42, id]),
+        why,
+        program,
+        worked: worked(0, 0, 0),
         stamp: STAMP,
     }
 }

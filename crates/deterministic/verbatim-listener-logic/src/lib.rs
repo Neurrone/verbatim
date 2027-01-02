@@ -44,10 +44,10 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Answer, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
-    ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked, ReaderDesktopTell,
-    ReaderKept, ReaderTold, ReaderUiaFocusTell, RequestNumber, Spent, Time, ToListener,
-    WinEventTell, Worked,
+    Answer, CancelReason, EventKind, FromListener, HungTell, InNoWindowTell, ListenerAsk,
+    ListenerResult, ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked,
+    ReaderDesktopElement, ReaderDesktopTell, ReaderUiaFocusTell, RequestNumber, Spent, Time,
+    ToListener, WinEventTell, Worked,
 };
 use verbatim_reader_process::crew::{Retired, Slot, WorkerId};
 use verbatim_reader_process::job::{Completed, Job, Outcome};
@@ -679,6 +679,7 @@ impl<E: Clone + Debug> Listener<E> {
             return self.reader.crew.release(slot, vec![element]);
         };
         let stamp = about.stamp();
+        let program = about.told_program(process);
         match about.said {
             DesktopSaid::Focus => {
                 let unplaced = "a focus in no window found is not told";
@@ -687,21 +688,16 @@ impl<E: Clone + Debug> Listener<E> {
             }
             DesktopSaid::Uia(event) => {
                 self.reader.crew.release(slot, vec![element]);
-                let tell = ReaderDesktopTell {
+                let tell = InNoWindowTell {
                     event,
-                    element: ReaderTold::Followed { runtime_id },
+                    runtime_id,
                     cached: about.cached,
-                    window: why.told(),
-                    process,
+                    why,
+                    program,
+                    worked,
                     stamp,
                 };
-                let checked = ReaderChecked {
-                    probe: None,
-                    keyboard_focus: None,
-                    kept: ReaderKept::from_iter([]),
-                    worked,
-                };
-                self.tell(rules, ListenerTell::Uia { tell, checked });
+                self.tell(rules, ListenerTell::UiaInNoWindow(tell));
             }
         }
     }
@@ -733,8 +729,6 @@ impl<E: Clone + Debug> Listener<E> {
             kept: kept.collect(),
             worked,
         };
-        let (lent, window, programs) = element.into_kept();
-        self.know_programs(programs);
         let stamp = about.stamp();
         let About { said, cached, .. } = about;
         match said {
@@ -745,6 +739,8 @@ impl<E: Clone + Debug> Listener<E> {
                 // (`NVDAObjects/UIA/__init__.py` 1632 to 1636). NVDA reads that one alone (`UIAHandler/__init__.py` 902 to
                 // 922), just before the sender: another read between the two lets
                 // the focus come back, and a repeat is then said twice.
+                let (lent, window, programs) = element.into_kept();
+                self.know_programs(programs);
                 let asked = keyboard_focus != Some(Ok(false));
                 let asked_as = asked.then(|| runtime_id.clone());
                 let kept = self.reader.ids.keep(reading, lent, asked_as);
@@ -764,24 +760,32 @@ impl<E: Clone + Debug> Listener<E> {
             DesktopSaid::Uia(event) => {
                 // A progress bar's change is spoken from what came with it.
                 let spoken_as_it_is = event.kind() == EventKind::UiaProgress;
-                let tell = |element| {
+                let tell = |element, window| {
                     let tell = ReaderDesktopTell {
                         event,
                         element,
                         cached,
-                        window: Ok(Some(window)),
+                        window,
                         process,
                         stamp,
                     };
                     event_told(rules, ListenerTell::Uia { tell, checked })
                 };
                 if spoken_as_it_is {
-                    (self.reader.crew).release(slot, vec![lent.into_element()]);
-                    self.reader.send(tell(ReaderTold::Followed { runtime_id }));
+                    let (element, window, program, programs) = element.into_unkept();
+                    self.know_programs(programs);
+                    self.reader.crew.release(slot, vec![element]);
+                    let unkept = ReaderDesktopElement::Unkept {
+                        runtime_id,
+                        program,
+                    };
+                    self.reader.send(tell(unkept, window));
                 } else {
+                    let (lent, window, programs) = element.into_kept();
+                    self.know_programs(programs);
                     let kept = self.reader.ids.keep(reading, lent, None);
                     self.reader.send_kept(kept, |token| {
-                        tell(ReaderTold::Element { token, runtime_id })
+                        tell(ReaderDesktopElement::Element { token, runtime_id }, window)
                     });
                 }
             }

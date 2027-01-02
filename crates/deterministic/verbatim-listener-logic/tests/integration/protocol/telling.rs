@@ -7,12 +7,13 @@ use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::batch::{BatchStep, Missing, Op, Read, ReadSet, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
-    AppFailure, AppName, EventKind, Id, Keeper, ListenerTell, NoAnswer, Outcome, ProcessKey,
-    ProcessRun, Program, ReaderChecked, ReaderRef, ReaderTold, ToListener, WinEvent,
+    AppFailure, AppName, DesktopEvent, EventKind, Id, InNoWindowTell, Keeper, ListenerTell,
+    NoAnswer, NoWindow, Outcome, ProcessKey, ProcessRun, Program, ReaderDesktopElement, ReaderRef,
+    ToListener, WinEvent,
 };
 use verbatim_reader_process::rig::{Element, Given, unopened};
 use verbatim_reading::event::{
-    About, CheckedEvent, DesktopSaid, FoundEvent, NoWindow, RefusedBy, UnplacedEvent,
+    About, CheckedEvent, DesktopSaid, FoundEvent, PlacedElement, RefusedBy, UnplacedEvent,
 };
 use verbatim_rule_types::{ModuleName, RulesGeneration};
 
@@ -113,7 +114,7 @@ fn an_ignored_owner_is_not_told_with_an_event_that_is() {
     };
     listening.checked(CHECK, found);
     let told = Expected {
-        window: Ok(Some(window())),
+        window: window(),
         ..focus_told(&about, HOST, 0, none_kept())
     };
     assert_eq!(listening.did(), [event(told)]);
@@ -156,21 +157,37 @@ fn an_event_a_rule_refused_is_not_told() {
 /// what came with it: its element, though found in a window, is released.
 #[test]
 fn a_progress_bars_element_is_not_kept() {
-    let mut listening = Listening::started(&[]);
-    let about = listening.uia(EventKind::UiaProgress, "bar");
-    assert_eq!(listening.did(), first_event(KEY));
-    listening.check(CHECK, (&about, "bar"), &[], &[]);
-    listening.checked(CHECK, focus_found(&about, "bar"));
-    let told = Expected {
-        element: ReaderTold::Followed {
-            runtime_id: runtime_id(),
-        },
-        ..focus_told(&about, KEY, 0, none_kept())
-    };
-    let release = Did::Gave(CHECK, Given::Release(0, 1));
-    assert_eq!(listening.did(), [event(told), release]);
-    listening.release(CHECK, (0, 1));
-    assert_eq!(listening.did(), []);
+    let console = || (conhost(), HOST);
+    let notepad = || ((PROCESS, Some(running(1))), KEY);
+    for ((served_by, server), owner, name, learnt) in [
+        (notepad(), Some(named(KEY)), "notepad", vec![]),
+        (console(), Some(named(KEY)), "notepad", vec![process(KEY)]),
+        (console(), None, "", vec![]),
+    ] {
+        let mut listening = Listening::started(&[]);
+        listening.process = served_by;
+        let about = listening.uia(EventKind::UiaProgress, "bar");
+        assert_eq!(listening.did(), first_event(server));
+        listening.check(CHECK, (&about, "bar"), &[], &[]);
+        let programs = (Some(named(server)), owner);
+        let found = FoundEvent {
+            element: PlacedElement::of_test(unopened("bar"), edit_facts(), programs),
+            ..focus_found(&about, "bar")
+        };
+        listening.checked(CHECK, found);
+        let told = Expected {
+            element: ReaderDesktopElement::Unkept {
+                runtime_id: runtime_id(),
+                program: AppName::of(name),
+            },
+            ..focus_told(&about, server, 0, none_kept())
+        };
+        let release = Did::Gave(CHECK, Given::Release(0, 1));
+        let did: Vec<Did> = learnt.into_iter().chain([event(told), release]).collect();
+        assert_eq!(listening.did(), did, "{name}");
+        listening.release(CHECK, (0, 1));
+        assert_eq!(listening.did(), []);
+    }
 }
 
 /// An owner a batch's worker read, not told yet, is told before the answer
@@ -492,38 +509,46 @@ fn in_no_window(
     })
 }
 
-/// A selection in no window found is told by its runtime id alone, with why, and its
-/// element is released where it was checked.
+/// An event in no window found is told with why, its program by its name, or by none
+/// for a process known from an event before that had ended as this one came.
 #[test]
 fn an_event_in_no_window_found_is_told_with_why() {
-    let failed = NoAnswer::Failed(AppFailure::TimedOut);
-    for (why, window) in [
-        (NoWindow::InNone, Ok(None)),
-        (NoWindow::Ended, Ok(None)),
-        (NoWindow::Unread(failed), Err(failed)),
-    ] {
+    let failed = NoWindow::Unread(NoAnswer::Failed(AppFailure::TimedOut));
+    for why in [NoWindow::InNone, failed] {
         let mut listening = Listening::started(&[]);
-        let about = listening.uia(EventKind::UiaElementSelected, "item");
+        let first = listening.uia(EventKind::UiaElementSelected, "item");
         assert_eq!(listening.did(), first_event(KEY));
-        listening.check(CHECK, (&about, "item"), &[], &[]);
-        listening.checked(CHECK, in_no_window(&about, "item", why));
-        let told = Expected {
-            element: ReaderTold::Followed {
-                runtime_id: runtime_id(),
-            },
-            window,
-            checked: ReaderChecked {
-                probe: None,
-                keyboard_focus: None,
-                kept: none_kept(),
-                worked: job_worked(),
-            },
-            ..focus_told(&about, KEY, 0, none_kept())
-        };
-        let release = Did::Gave(CHECK, Given::Release(0, 1));
-        assert_eq!(listening.did(), [event(told), release], "{why:?}");
-        listening.release(CHECK, (0, 1));
+        told_in_none(&mut listening, &first, why, "notepad");
+        listening.process.1 = None;
+        let second = listening.uia(EventKind::UiaElementSelected, "item");
+        assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
+        told_in_none(&mut listening, &second, why, "");
     }
+}
+
+/// The check of `about`'s event finds no window for it, which is told as `why`, of
+/// Notepad's process by the name `name`.
+#[track_caller]
+fn told_in_none(listening: &mut Listening, about: &About<DesktopSaid>, why: NoWindow, name: &str) {
+    listening.check(CHECK, (about, "item"), &[], &[]);
+    listening.checked(CHECK, in_no_window(about, "item", why));
+    let program = Program {
+        key: KEY,
+        name: AppName::of(name),
+    };
+    let told = InNoWindowTell {
+        event: DesktopEvent::ElementSelected,
+        runtime_id: runtime_id(),
+        cached: about.cached.clone(),
+        why,
+        program,
+        worked: job_worked(),
+        stamp: about.stamp(),
+    };
+    let release = Did::Gave(CHECK, Given::Release(0, 1));
+    let told = event(ListenerTell::UiaInNoWindow(told));
+    assert_eq!(listening.did(), [told, release]);
+    listening.release(CHECK, (0, 1));
 }
 
 /// A focus whose check found no window is not told, as NVDA's handler

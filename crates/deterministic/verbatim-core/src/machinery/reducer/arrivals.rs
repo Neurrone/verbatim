@@ -378,20 +378,14 @@ impl Shared {
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
                 let cause = self.told_cause(tell.stamp, check);
-                match event_judging::uia_event(&tell, &rules, background) {
-                    Ok(did) => did
-                        .into_iter()
-                        .for_each(|did| self.log_of(cause.trace(), did)),
-                    Err(why) => return self.log_of(cause.trace(), why),
-                }
-                let event = Event::listened(tell, rules);
-                let job = lists::Job::new(event.map(On::Element)).into();
-                self.arrive(Arrival {
-                    kind,
-                    job,
-                    awaits: Awaiting::Nothing,
-                    cause,
-                });
+                let judged = event_judging::uia_event(&tell, &rules, background);
+                self.uia_judged(kind, cause, judged, || Event::listened(tell, rules));
+            }
+            ListenerTell::UiaInNoWindow(tell) => {
+                let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());
+                let cause = self.told_cause(tell.stamp, Check::Checked(tell.worked));
+                let judged = event_judging::uia_in_no_window(&tell, &rules, background);
+                self.uia_judged(kind, cause, judged, || Event::in_no_window(tell, rules));
             }
             ListenerTell::Hung(tell) => {
                 let cause = self.told_cause(tell.stamp, Check::Unchecked);
@@ -406,6 +400,30 @@ impl Shared {
                 });
             }
         }
+    }
+
+    /// Queues the job of the listener's UI Automation event that `event` makes, as
+    /// `judged` takes it, or logs why it does not.
+    fn uia_judged(
+        &mut self,
+        kind: Kind,
+        cause: Cause,
+        judged: Result<Option<Decision>, Decision>,
+        event: impl FnOnce() -> Event,
+    ) {
+        match judged {
+            Ok(did) => did
+                .into_iter()
+                .for_each(|did| self.log_of(cause.trace(), did)),
+            Err(why) => return self.log_of(cause.trace(), why),
+        }
+        let job = lists::Job::new(event().map(On::Element)).into();
+        self.arrive(Arrival {
+            kind,
+            job,
+            awaits: Awaiting::Nothing,
+            cause,
+        });
     }
 
     /// What `message`, a tell of `from`'s about the program `program` on the

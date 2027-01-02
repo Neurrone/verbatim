@@ -2,7 +2,9 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::WindowRelation;
-use verbatim_protocol::peer::{EventKind, NoAnswer, ReaderChecked, ReaderKept, ReaderTold};
+use verbatim_protocol::peer::{
+    EventKind, NoAnswer, ReaderChecked, ReaderDesktopElement, ReaderKept,
+};
 use verbatim_reader_process::rig::Given;
 use verbatim_reading::event::FoundEvent;
 
@@ -33,11 +35,11 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     };
     listening.checked(CHECK, pane);
     let told = Expected {
-        element: ReaderTold::Element {
+        element: ReaderDesktopElement::Element {
             token: token_in(0, PANE),
             runtime_id: pane_id,
         },
-        window: Ok(Some(pane_facts())),
+        window: pane_facts(),
         checked: ReaderChecked {
             probe: Some(probe(PANE, 0)),
             keyboard_focus: Some(Ok(true)),
@@ -150,7 +152,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     };
     listening.checked(CHECK, found);
     let told = Expected {
-        element: ReaderTold::Element {
+        element: ReaderDesktopElement::Element {
             token: token(2),
             runtime_id: other_id,
         },
