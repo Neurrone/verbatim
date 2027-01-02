@@ -12,7 +12,7 @@ use std::time::Duration;
 use verbatim_agent::protocol::KeysTo;
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::held::{Held, Run, Said, spoken};
+use verbatim_scenario::held::{Ending, Held, Run, Said, spoken};
 use verbatim_scenario::scenario::{
     Action, After, Application, Browser, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
 };
@@ -615,7 +615,11 @@ fn said(heard: &Heard, ending: Option<UtteranceEnding>, speech: &SpeechCollector
         Some(sound) => Said::Sound(sound.to_owned()),
         None => Said::Utterance {
             text: heard.text.clone(),
-            ending,
+            // Verbatim tells of an utterance's start before its end.
+            ending: ending.map(|ending| {
+                let started = speech.audio_started_at(heard).is_some();
+                Ending::of(ending, started)
+            }),
         },
     }
 }
@@ -628,7 +632,7 @@ mod tests {
 
     use super::*;
     use crate::scenario::tests::temp_dir;
-    use crate::speech::tests::{ended, queued, waited_out};
+    use crate::speech::tests::{ended, queued, started, waited_out};
     use crate::speech::{FailureKind, SpeechFailure};
 
     /// An utterance that never ends is a wait on Verbatim that ran out, so
@@ -654,6 +658,7 @@ mod tests {
             let mut held = Held::new(&scenario, None, run);
             let mut speech = waited_out(vec![
                 queued(1, "a"),
+                started(1),
                 ended(1, UtteranceEnding::Completed),
                 queued(2, "b"),
             ]);
@@ -676,6 +681,32 @@ mod tests {
         assert_eq!(failure.message, "step 2: press b: \"b\" did not end");
         let exited = second_ended(StepEnd::End).expect("no wait ran out");
         assert_eq!(exited, Err("\"b\" did not end".to_owned()));
+    }
+
+    /// Whether an utterance sounded is what Verbatim told of its start.
+    #[test]
+    fn an_utterance_sounded_where_its_start_was_told() {
+        let mut speech = waited_out(vec![
+            queued(1, "a"),
+            started(1),
+            ended(1, UtteranceEnding::Completed),
+            queued(2, "b"),
+            ended(2, UtteranceEnding::Completed),
+        ]);
+        let bound = speech.bound();
+        let endings = [(); 2].map(|()| {
+            let heard = speech.take_next(bound);
+            let ending = speech.ending_of(&heard, bound);
+            said(&heard, ending, &speech)
+        });
+        let ended = |text: &str, ending| Said::Utterance {
+            text: text.to_owned(),
+            ending: Some(ending),
+        };
+        assert_eq!(
+            endings,
+            [ended("a", Ending::Heard), ended("b", Ending::Silent)]
+        );
     }
 
     #[test]

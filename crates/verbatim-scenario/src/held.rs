@@ -54,6 +54,33 @@ pub struct Run {
     pub level: Option<Level>,
 }
 
+/// How an utterance ended, as a step is held to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// Its audio began to play, and all of it was heard.
+    Heard,
+    /// It completed and none of its audio ever began to play.
+    Silent,
+    /// It was cut off or dropped, whether or not its audio had begun.
+    Cut,
+    /// It failed, for this reason.
+    Failed(String),
+}
+
+impl Ending {
+    /// That of an utterance that ended with `ending`, whose audio had `started`
+    /// to play by then or not.
+    #[must_use]
+    pub fn of(ending: UtteranceEnding, started: bool) -> Self {
+        match ending {
+            UtteranceEnding::Completed if started => Self::Heard,
+            UtteranceEnding::Completed => Self::Silent,
+            UtteranceEnding::Cancelled => Self::Cut,
+            UtteranceEnding::Failed(why) => Self::Failed(why),
+        }
+    }
+}
+
 /// One thing a run said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
@@ -62,7 +89,7 @@ pub enum Said {
         /// Its words, as speech queued them.
         text: String,
         /// How it ended; none while it has not.
-        ending: Option<UtteranceEnding>,
+        ending: Option<Ending>,
     },
     /// A sound played on its own, by its indication.
     Sound(String),
@@ -128,7 +155,8 @@ impl<'a> Held<'a> {
     ///
     /// # Errors
     ///
-    /// The snapshot does not have the step, or an utterance failed.
+    /// The snapshot does not have the step, or an utterance failed or
+    /// had words and no sound.
     pub fn more_to_come(&self, step: &Step, said: &[Said]) -> Result<bool, String> {
         let Some(expected) = self.expected(step)? else {
             return Ok(false);
@@ -144,8 +172,8 @@ impl<'a> Held<'a> {
     ///
     /// # Errors
     ///
-    /// The step is not the scenario's next, an utterance did not end or failed, the
-    /// recording's announcement was not said as a Core started, or the
+    /// The step is not the scenario's next, an utterance did not end, failed or
+    /// had words and no sound, the recording's announcement was not said as a Core started, or the
     /// speech is no such world's.
     pub fn step(&mut self, step: &Step, said: &[Said]) -> Result<(), String> {
         let next = self.scenario.steps.get(self.said.len());
@@ -197,16 +225,21 @@ impl<'a> Held<'a> {
     ///
     /// # Errors
     ///
-    /// It failed, which no snapshot holds.
+    /// It failed, or it has a letter or a digit and ended with none of its audio
+    /// heard, as from a synthesizer that gives no sound. Neither is ever in a
+    /// snapshot.
     fn line(&self, said: &Said) -> Result<Line, String> {
         match said {
             Said::Sound(name) => Ok(Line::Sound(name.clone())),
             Said::Utterance { text, ending } => {
                 let spoken = spoken(text, &self.run.token);
                 match ending {
-                    None | Some(UtteranceEnding::Completed) => Ok(Line::Say(spoken)),
-                    Some(UtteranceEnding::Cancelled) => Ok(Line::Cut(spoken)),
-                    Some(UtteranceEnding::Failed(why)) => Err(format!("{text:?} failed: {why}")),
+                    Some(Ending::Silent) if spoken.contains(char::is_alphanumeric) => {
+                        Err(format!("{text:?} ended with no sound"))
+                    }
+                    None | Some(Ending::Heard | Ending::Silent) => Ok(Line::Say(spoken)),
+                    Some(Ending::Cut) => Ok(Line::Cut(spoken)),
+                    Some(Ending::Failed(why)) => Err(format!("{text:?} failed: {why}")),
                 }
             }
         }
@@ -308,7 +341,7 @@ mod tests {
         Line::Say(text.to_owned())
     }
 
-    fn uttered(text: &str, ending: Option<UtteranceEnding>) -> Said {
+    fn uttered(text: &str, ending: Option<Ending>) -> Said {
         Said::Utterance {
             text: text.to_owned(),
             ending,
@@ -402,7 +435,7 @@ mod tests {
     /// of the other is no run of either. White space around its words is not heard.
     #[test]
     fn one_world_holds_for_every_step() {
-        let whole = |text| [uttered(text, Some(UtteranceEnding::Completed))];
+        let whole = |text| [uttered(text, Some(Ending::Heard))];
         assert_eq!(held([&whole("a"), &whole(" b mwp 1 l\r\n")]), Ok(()));
         assert_eq!(held([&whole("c"), &whole("d")]), Ok(()));
         let mixed = held([&whole("a"), &whole("d")]).expect_err("of two worlds");
@@ -416,11 +449,13 @@ mod tests {
     #[test]
     fn how_an_utterance_ended_is_part_of_what_was_said() {
         let after = |said: Said| held([&[said], &[]]).expect_err("not what the snapshot has");
-        let cut = after(uttered("a", Some(UtteranceEnding::Cancelled)));
+        let cut = after(uttered("a", Some(Ending::Cut)));
         assert!(cut.contains("cut a"), "{cut}");
-        let failed = UtteranceEnding::Failed("no voice".to_owned());
+        let failed = Ending::Failed("no voice".to_owned());
         let failed = after(uttered("a", Some(failed)));
         assert_eq!(failed, "\"a\" failed: no voice");
+        let silent = after(uttered("a", Some(Ending::Silent)));
+        assert_eq!(silent, "\"a\" ended with no sound");
         let unended = after(uttered("a", None));
         assert_eq!(unended, "\"a\" did not end");
         let sound = after(Said::Sound("a".to_owned()));
@@ -444,9 +479,36 @@ mod tests {
             refused.expect_err("not what the snapshot has");
             held.kept(first)
         };
-        assert!(kept(Some(UtteranceEnding::Completed)));
-        assert!(!kept(Some(UtteranceEnding::Failed("why".to_owned()))));
+        assert!(kept(Some(Ending::Heard)));
+        assert!(!kept(Some(Ending::Failed("why".to_owned()))));
         assert!(!kept(None));
+    }
+
+    /// Only what has a letter or a digit must sound, in any script, and only
+    /// where it was not cut: an empty utterance, or one of marks alone, may rightly
+    /// have none.
+    #[test]
+    fn only_an_utterance_with_words_must_sound() {
+        let (scenario, _) = two_steps();
+        let run = Run {
+            token: "mwp1l".to_owned(),
+            level: None,
+        };
+        let held = Held::new(&scenario, None, run);
+        let silent = |text| {
+            held.line(&uttered(
+                text,
+                Some(Ending::of(UtteranceEnding::Completed, false)),
+            ))
+            .is_ok()
+        };
+        assert_eq!(
+            ["", " \r\n", "...", "a", "7", "é", "字"].map(silent),
+            [true, true, true, false, false, false, false]
+        );
+        let cut = Ending::of(UtteranceEnding::Cancelled, false);
+        let cut = held.line(&uttered("a", Some(cut)));
+        assert_eq!(cut, Ok(Line::Cut("a".to_owned())));
     }
 
     /// Steps come in the scenario's order, each once.

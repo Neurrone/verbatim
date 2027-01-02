@@ -126,7 +126,7 @@ pub(crate) fn queued(id: u64, text: &str) -> Frame {
     }
 }
 
-fn started(id: u64) -> Frame {
+pub(crate) fn started(id: u64) -> Frame {
     Frame::SpeechStarted {
         utterance: UtteranceId(id),
         at: Time(1_050_000),

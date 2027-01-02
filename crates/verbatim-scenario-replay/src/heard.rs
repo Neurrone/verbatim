@@ -9,7 +9,7 @@
 //!   step marked by then. What came before the first marker or after the end
 //!   marker is no step's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display};
 
 use serde::Deserialize;
@@ -19,10 +19,10 @@ use verbatim_recording::line::{Kind, Recorded};
 use verbatim_recording::load::Folder;
 use verbatim_recording::markers::{Did, PlacedMarker};
 use verbatim_recording::start::Start;
-use verbatim_scenario::held::{Held, Level, Run, Said, ends_with_the_reader};
+use verbatim_scenario::held::{Ending, Held, Level, Run, Said, ends_with_the_reader};
 use verbatim_scenario::scenario::{Scenario, Step};
 use verbatim_scenario::speech::{Expected, Steps};
-use verbatim_speech::thread::{CUT, END, Ended, FAILED, Played, SOUND};
+use verbatim_speech::thread::{Began, CUT, END, Ended, FAILED, Played, SOUND, START};
 
 use crate::recording::utterance_of;
 
@@ -217,6 +217,7 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
     for (_, log) in cores {
         // Each utterance's place in `said`: a Core gives each its own number.
         let mut places = BTreeMap::new();
+        let mut started = BTreeSet::new();
         for numbered in &log.lines {
             let unread = |error: serde_json::Error| Unheard::Unread {
                 log: log.id,
@@ -236,6 +237,10 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
                 continue;
             };
             match &*speech.what {
+                START => {
+                    let Began { utterance, at: _ } = item(speech).map_err(unread)?;
+                    started.insert(utterance);
+                }
                 END | CUT | FAILED => {
                     let Ended {
                         utterance,
@@ -246,14 +251,14 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
                         .get(&utterance)
                         .and_then(|place| said.get_mut(*place));
                     if let Some((_, Said::Utterance { ending, .. })) = place {
-                        *ending = Some(ended);
+                        *ending = Some(Ending::of(ended, started.contains(&utterance)));
                     }
                 }
                 SOUND => {
                     let Played { indication, at } = item(speech).map_err(unread)?;
                     said.push((at.0, Said::Sound(indication)));
                 }
-                // When it began and each mark it reached.
+                // What is no utterance's start or end, as each mark it reached.
                 _ => {}
             }
         }

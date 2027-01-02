@@ -562,7 +562,8 @@ impl SpeechCollector {
     }
 
     /// When `heard` began to play, on the run's clock, once its audio has
-    /// started: a restart's end of silence ([`crate::scenario::ScenarioRun::restart_spoken`]).
+    /// started: a restart's end of silence ([`crate::scenario::ScenarioRun::restart_spoken`]),
+    /// and the evidence that it sounded.
     #[must_use]
     pub(crate) fn audio_started_at(&self, heard: &Heard) -> Option<Time> {
         self.timings.get(&heard.utterance)?.audio_started_at
