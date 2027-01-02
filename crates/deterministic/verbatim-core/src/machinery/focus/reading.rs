@@ -269,9 +269,10 @@ pub(super) async fn heard(
     }
     // TODO(port): the application switch and its hooks (ADR 0003,
     // "Extensions").
+    let control = UnruledControl::of(heard.element, cx).element_of(event.own_program());
     Ok(Some(Commit {
         instance,
-        focus: NewFocus::sought_apart(UnruledControl::of(heard.element, cx), node),
+        focus: NewFocus::sought_apart(control, node),
         walked,
         met,
         end,

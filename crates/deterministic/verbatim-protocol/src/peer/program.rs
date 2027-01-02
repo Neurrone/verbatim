@@ -172,6 +172,15 @@ pub enum ProgramOf {
 }
 
 impl ProgramOf {
+    /// Its key, `None` for one that was not read, or that Windows names none of.
+    #[must_use]
+    pub const fn key(&self) -> Option<ProcessKey> {
+        match self {
+            Self::Owner(program) => Some(program.key),
+            Self::Unreadable | Self::NotRead => None,
+        }
+    }
+
     /// Its name alone, for a message that has no use for its key: `NotRead` also for a
     /// program that was not read.
     #[must_use]

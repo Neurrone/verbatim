@@ -43,8 +43,10 @@ pub struct Notification {
 pub(crate) enum SpokenIn {
     /// Anywhere, as a rule takes it from any source.
     AnyProgram,
-    /// In the program that serves its element.
+    /// In the program that its element is of.
     Program(ProcessKey),
+    /// Nowhere: the program that its element is of was not read.
+    Nowhere,
 }
 
 impl SpokenIn {
@@ -53,8 +55,9 @@ impl SpokenIn {
         match this {
             Self::AnyProgram => true,
             Self::Program(key) => {
-                (core.focus().focused()).is_some_and(|focus| focus.window().process.is(*key))
+                (core.focus().focused()).is_some_and(|focus| focus.program() == Some(*key))
             }
+            Self::Nowhere => false,
         }
     }
 }
@@ -82,7 +85,9 @@ impl Notification {
             activity: activity.clone(),
             spoken_in: match taken.from() {
                 TakenFrom::AnySource => SpokenIn::AnyProgram,
-                TakenFrom::ItsKinds => SpokenIn::Program(event.told_in().1),
+                TakenFrom::ItsKinds => {
+                    (event.program_key()).map_or(SpokenIn::Nowhere, SpokenIn::Program)
+                }
             },
         })
     }

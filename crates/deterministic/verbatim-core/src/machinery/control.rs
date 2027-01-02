@@ -11,7 +11,8 @@ use verbatim_protocol::peer::step::{
 };
 use verbatim_protocol::peer::{
     ActionNodeRef, Answers, Asks, CoreRef, Earlier, FormattedTextNodeRef, Handle, Identity,
-    MsaaNodeRef, NoPlace, NodeRef, NodeWindow, NotRead, Plan, StepFailed, TextNodeRef, UiaNode,
+    MsaaNodeRef, NoPlace, NodeRef, NodeWindow, NotRead, Plan, ProcessKey, StepFailed, TextNodeRef,
+    UiaNode,
 };
 
 use super::focus::{FocusNode, MenuItem};
@@ -26,19 +27,62 @@ use crate::machinery::settings_apps_and_rules::settings::ReportFormats;
 /// that outlives a wait both have it whole, so that a fact added here is in both.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) struct Lasting {
-    /// What is above it, where it is an MSAA menu item of the focus ancestry: set
-    /// as its commit is made, once the walk has read its ancestors.
-    pub(in crate::machinery) menu_item: Option<MenuItem>,
+    /// What only a control of its own interface has.
+    special: Special,
     /// The window it is in.
     pub(in crate::machinery) window: NodeWindow,
+}
+
+/// What a control of one interface alone has.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+enum Special {
+    /// Nothing that is known: any other control, and an element that an outpost read,
+    /// which does not say which process serves it.
+    Nothing,
+    /// An MSAA menu item of the focus ancestry has what is above it: set as its commit is
+    /// made, once the walk has read its ancestors.
+    MenuItem(MenuItem),
+    /// A UI Automation element that the listener told as the focus has the process that
+    /// serves it, which may be another than its window's, as a web page's in a host is.
+    Element(ProcessKey),
 }
 
 impl Lasting {
     /// Of a control just read in `window`.
     pub(in crate::machinery) const fn read_in(window: NodeWindow) -> Self {
         Self {
-            menu_item: None,
+            special: Special::Nothing,
             window,
+        }
+    }
+
+    /// It is the menu item `item`.
+    pub(in crate::machinery) fn is_item(&mut self, item: MenuItem) {
+        self.special = Special::MenuItem(item);
+    }
+
+    /// It is an element of the program `program`, and not of the one that owns its window.
+    pub(in crate::machinery) fn is_element_of(&mut self, program: ProcessKey) {
+        self.special = Special::Element(program);
+    }
+
+    /// The program it is of, NVDA's `processID`: an element's own, and any other's its
+    /// window's owner (`NVDAObjects/UIA/__init__.py` 2336, `NVDAObjects/window/__init__.py`
+    /// 243). `None` where that was not read.
+    // TODO(port): an element that an outpost read is of its window's owner here, until a
+    // read of the focus says which process serves it.
+    pub(in crate::machinery) const fn program(&self) -> Option<ProcessKey> {
+        match &self.special {
+            Special::Element(program) => Some(*program),
+            Special::Nothing | Special::MenuItem(_) => self.window.program.key(),
+        }
+    }
+
+    /// What it is of a menu, `None` when it is no MSAA menu item.
+    const fn menu_item(&self) -> Option<&MenuItem> {
+        match &self.special {
+            Special::MenuItem(item) => Some(item),
+            Special::Nothing | Special::Element(_) => None,
         }
     }
 }
@@ -93,7 +137,7 @@ impl<N> ControlRef<N> {
 
     /// What it is of a menu, `None` when it is no MSAA menu item.
     pub(in crate::machinery) const fn menu_item(&self) -> Option<&MenuItem> {
-        self.lasting.menu_item.as_ref()
+        self.lasting.menu_item()
     }
 
     /// The same control with `node`.

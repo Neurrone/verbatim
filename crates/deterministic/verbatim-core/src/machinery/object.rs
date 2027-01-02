@@ -172,7 +172,17 @@ impl UnruledControl {
 
     /// Tells it what is above it, `item`, where it is a menu's item.
     pub(in crate::machinery) fn is_item(&mut self, item: Option<MenuItem>) {
-        self.control.lasting.menu_item = item;
+        if let Some(item) = item {
+            self.control.lasting.is_item(item);
+        }
+    }
+
+    /// The same, an element of the program `program`, `None` where it is of its window's.
+    pub(in crate::machinery) fn element_of(mut self, program: Option<ProcessKey>) -> Self {
+        if let Some(program) = program {
+            self.control.lasting.is_element_of(program);
+        }
+        self
     }
 
     /// The control, and the behaviours chosen of it.
@@ -204,6 +214,11 @@ impl Control {
     /// Its window.
     pub(in crate::machinery) const fn window(&self) -> &NodeWindow {
         &self.lasting.window
+    }
+
+    /// The program it is of, as [`Lasting::program`].
+    pub(in crate::machinery) const fn program(&self) -> Option<ProcessKey> {
+        self.lasting.program()
     }
 
     /// The API it was read through.

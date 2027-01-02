@@ -87,6 +87,14 @@ fn owner(element: &EventElement) -> Option<&ProgramName> {
     element.token().object().window()?.program.name()
 }
 
+/// The program of an element that `process` serves in `window`, `None` where it is the one
+/// that owns the window: in a console, whose elements the console host serves
+/// (`NVDAObjects/UIA/__init__.py` 2336 to 2346).
+fn own_program(process: ProcessKey, window: &WindowFacts) -> Option<ProcessKey> {
+    let console = window.window.raw.class.is("ConsoleWindowClass");
+    (!console).then_some(process)
+}
+
 /// A UI Automation focus, as the listener told it.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct UiaFocus {
@@ -134,6 +142,11 @@ impl UiaFocus {
     /// The program its window is of.
     pub(in crate::machinery) fn program(&self) -> Option<&ProgramName> {
         owner(&self.element)
+    }
+
+    /// The program it is of, as [`own_program`].
+    pub(in crate::machinery) fn own_program(&self) -> Option<ProcessKey> {
+        own_program(self.process, &self.window)
     }
 
     /// It as the rules of `by` see it.
@@ -367,6 +380,22 @@ impl UiaDesktopEvent {
                 InWindow::Unkept { program, .. } => program.read(),
             },
             Place::InNone { program, .. } => program.name.read(),
+        }
+    }
+
+    /// The process of the program that its element is of, NVDA's `processID`, as the focus's
+    /// is ([`Control::program`](crate::machinery::object::Control::program)).
+    pub(in crate::machinery) fn program_key(&self) -> Option<ProcessKey> {
+        match &self.place {
+            Place::InWindow {
+                element,
+                window,
+                process,
+            } => own_program(*process, window).or_else(|| match element {
+                InWindow::Kept(element) => element.token().object().window()?.program.key(),
+                InWindow::Unkept { .. } => None,
+            }),
+            Place::InNone { program, .. } => Some(program.key),
         }
     }
 

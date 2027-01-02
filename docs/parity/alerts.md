@@ -63,6 +63,16 @@ What users hear: at each digit typed, NVDA says nothing for the notification and
 
 **Pending** (Claude, 2027-01-02), until the extension host runs NVDA's handler ([the Windows built-ins phase](../roadmap/windows-builtins.md), "Calculator").
 
+### A notification while a page in another program's window has the focus
+
+NVDA speaks a notification while the focus is in the program whose process serves its element, and takes the focus's from its element too (`processID`, `NVDAObjects/UIA/__init__.py` 2336), however it came to the focus.
+
+Verbatim: the same for a focus that a UI Automation event told. One that Core read from its program, as at its start, when a menu closes or the user's desktop returns, after its listener was replaced or its rules changed, or as a rule gives a control the focus in another's place, is of the program that owns its window, because no answer names the process that serves the element (`Lasting::program`, `crates/deterministic/verbatim-core/src/machinery/control.rs`).
+
+What users hear: until the focus next moves in a web page that another program's window holds, Verbatim is silent at the page's notifications and speaks the host's, and NVDA does the reverse. Read from NVDA's source, not heard from either reader.
+
+**Pending** (Claude, 2027-01-02).
+
 ### The emoji panel as it opens, when File Explorer sends the event
 
 NVDA's File Explorer module hands a window opened in the input panel's process to that process's own module, which announces the panel (`appModules/explorer.py:484`).

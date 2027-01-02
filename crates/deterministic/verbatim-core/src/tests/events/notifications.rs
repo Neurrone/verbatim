@@ -1,16 +1,22 @@
 //! Which UI Automation notifications are spoken, and what they stop.
 
+use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{NotificationKind, NotificationProcessing, Role};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    DesktopEvent, FromListener, ListenerTell, NoAnswer, NoWindow, ProcessKey, ProcessRun, fixtures,
+    DesktopEvent, FromListener, ListenerTell, NoAnswer, NoWindow, NodeWindow, ProcessKey,
+    ProcessRun, ProgramOf, fixtures,
 };
 use verbatim_rule_types::{Module, Origin};
 
+use crate::Peer;
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::sim::{answered, walk};
 use crate::tests::rig::{Did, Rig, named};
 use crate::tests::rules::{begin_module, ruled};
-use crate::tests::{APP, inputs};
+use crate::tests::{APP, OTHER, inputs};
 
 /// A notification of `text`, marked `processing`.
 fn said(text: &str, processing: NotificationProcessing) -> DesktopEvent {
@@ -94,6 +100,110 @@ fn a_notification_in_no_window_is_dropped() {
     let saved = said("Saved", NotificationProcessing::All);
     rig.heard_pumped(in_no_window(saved, APP.run())).nothing();
     assert_eq!(rig.decided(), ["refused Acceptance(InNoWindow)"]);
+}
+
+/// An element that `element` serves, in a window of class `class` that [`APP`] serves and
+/// `owner` owns, which for a console window are two.
+struct Placed {
+    element: ProcessRun,
+    class: &'static str,
+    owner: ProcessRun,
+}
+
+impl Placed {
+    fn window(&self) -> NodeWindow {
+        NodeWindow {
+            program: ProgramOf::Owner(named(ProcessKey::Run(self.owner))),
+            ..fixtures::window(1)
+        }
+    }
+
+    /// Core with the focus on it, as the listener told it.
+    fn focused(&self) -> Rig {
+        let mut rig = Rig::listening_with(&[APP]);
+        // Its window has a provider.
+        let probe = inputs::probe(1, ProviderAnswer::Provider, 0);
+        let mut tell = inputs::focus_of(1, 1, Some(inputs::checked(Some(probe))));
+        tell.token = fixtures::token_in(1, self.window());
+        tell.window = fixtures::window_of_class(1, self.class);
+        tell.process = ProcessKey::Run(self.element);
+        let read = ["ask Listener Read Ancestors"];
+        assert_eq!(rig.heard(ListenerTell::UiaFocus(tell)), read);
+        let element = inputs::windowed(inputs::control(1, 1), |window| *window = self.window());
+        let above = walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let steps = [Done::Read(element), above].map(StepOutcome::Done);
+        assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
+        assert_eq!(inputs::finds(&mut rig, 1, 1), inputs::FOUND[2..]);
+        rig
+    }
+
+    /// Whether a notification of it is spoken.
+    fn is_heard(&self, rig: &mut Rig) -> bool {
+        let mut tell = fixtures::uia(said("Saved", NotificationProcessing::All), 7);
+        tell.element = fixtures::desktop_element(7, self.window());
+        tell.window = fixtures::window_of_class(1, self.class);
+        tell.process = ProcessKey::Run(self.element);
+        let checked = fixtures::checked();
+        let did = rig.heard_pumped(ListenerTell::Uia { tell, checked });
+        did == ["say Saved"]
+    }
+}
+
+/// A page that another program serves in the application's window.
+const PAGE: Placed = Placed {
+    element: OTHER.run(),
+    class: "Window",
+    owner: APP.run(),
+};
+
+/// What the application itself serves in that window.
+const HOST: Placed = Placed {
+    element: APP.run(),
+    ..PAGE
+};
+
+/// A console of the other program's, whose elements the application serves as its host.
+const CONSOLE: Placed = Placed {
+    element: APP.run(),
+    class: "ConsoleWindowClass",
+    owner: OTHER.run(),
+};
+
+/// The focus is of the program that serves its element, as NVDA's `processID` is, and not
+/// of its window's: also once its outpost ended and another found it again.
+#[test]
+fn a_notification_is_compared_with_the_program_of_the_focused_element() {
+    let mut rig = PAGE.focused();
+    let heard = |rig: &mut Rig| (PAGE.is_heard(rig), HOST.is_heard(rig));
+    assert_eq!(heard(&mut rig), (true, false));
+    rig.outpost_ends(APP).nothing();
+    assert_eq!(heard(&mut rig), (true, false));
+    assert_eq!(rig.outpost_runs_again(APP), ["ask 40 Read"]);
+    assert_eq!(inputs::refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(heard(&mut rig), (true, false));
+    assert_eq!(heard(&mut HOST.focused()), (false, true));
+}
+
+/// An element in a console window is of the program that owns the window, and not of the
+/// console host that serves it, whether it has the focus or tells the notification.
+#[test]
+fn an_element_of_a_console_is_of_the_program_that_owns_its_window() {
+    let heard = |rig: &mut Rig| [&CONSOLE, &PAGE, &HOST].map(|of| of.is_heard(rig));
+    assert_eq!(heard(&mut CONSOLE.focused()), [true, true, false]);
+    assert_eq!(heard(&mut PAGE.focused()), [true, true, false]);
+    assert_eq!(heard(&mut HOST.focused()), [false, false, true]);
+}
+
+/// A focus whose element's process no one told is of the program that owns its window, and
+/// not of the one that serves it.
+#[test]
+fn a_focus_that_was_read_is_of_the_program_that_owns_its_window() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let window = CONSOLE.window();
+    rig.does(move |cx| cx.change(|core| core.commit_focus_fixture(None, window)))
+        .nothing();
+    assert!(PAGE.is_heard(&mut rig));
+    assert!(!HOST.is_heard(&mut rig));
 }
 
 /// One with no text says nothing and stops nothing, and one of spaces is "blank".
