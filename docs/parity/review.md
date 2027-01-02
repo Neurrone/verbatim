@@ -24,7 +24,7 @@ With simple review on, NVDA passes over a static text that is blank. It judges o
 
 Verbatim judges every static text by its name, value and description, so one that has text in its pattern alone is passed over.
 
-**Pending** (Claude, 2027-01-02). Recommended: as built until an application is found with such a text, since reading the pattern asks the application once more for every static text on the way.
+**Approved** (Dickson, 2027-01-02) until [the review phase](../roadmap/review.md) reads it. Whether a text has the pattern comes with the first read, so only a blank one that has it needs a request more.
 
 ### Navigator object that can no longer be asked
 
@@ -64,7 +64,7 @@ NVDA goes from either to the topmost window in it that is visible and responding
 
 Verbatim says "No objects inside" and stays.
 
-**Pending** (Claude, 2027-01-02). Recommended: until navigation into another program's window hands over to that program's reader ([review](../roadmap/review.md)), so that a program that freezes cannot hold up the reader of the program in use.
+**Approved** (Dickson, 2027-01-02) until navigation into another program's window hands over to that program's reader ([review](../roadmap/review.md)), so that a program that freezes cannot hold up the reader of the program in use.
 
 ### Parent in an application that stops answering
 

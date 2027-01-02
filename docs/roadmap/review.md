@@ -99,7 +99,8 @@ These are alike and stay apart, since taking one for the other says something wr
 - [ ] Formatting in review commands and say-all.
 - [ ] Where NVDA's say-all starts, settled from NVDA's speech log before any say-all expectation changes.
 - [ ] Say-all by sentence held to the sentence ends of `nvda/tests/unit/test_sentenceHelper.py`, which [the text phase](text.md) ports.
-- [ ] Navigation that reaches another program's window hands over to that program's reader ([objects](../design/objects.md), "Another program's window").
+- [ ] Navigation that reaches another program's window hands over to that program's reader ([objects](../design/objects.md), "Another program's window"), and with it first child of the desktop, which is refused until then (Dickson, 2027-01-02).
+- [ ] Simple review asks for the text of a static text whose name, value and description are blank and that says it has a text pattern ([the parity entry](../parity/review.md), "Text that only a text pattern has"; Dickson, 2027-01-02).
 
 ### The old product's features
 
