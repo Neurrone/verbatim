@@ -27,11 +27,21 @@ Verbatim, with no application known that reaches this path:
 
 NVDA speaks both through its application modules, which never stop earlier speech (`appModules/voiceaccess.py` 37 to 50, `appModules/explorer.py` 519 to 550). For other programs a notification marked "most recent" does stop it (`NVDAObjects/UIA/__init__.py` 2528).
 
-Verbatim: not built. A rule, `allow-any-source`, only lets the notification in, so it will be spoken as any other.
+Verbatim: a rule, `allow-any-source`, has the notification spoken whichever program has the focus, and it is then spoken as any other (`notification`, `crates/deterministic/verbatim-core/src/control_behaviours/uia.rs`).
 
 What users hear: when one marked "most recent" arrives during speech, NVDA finishes what it was saying and then says it; Verbatim stops and says it at once.
 
 **Approved**.
+
+### A notification with no text from Voice access, the touch keyboard or a snapped window
+
+NVDA's application modules give the text to `ui.message`, which says "blank" for an empty one (`appModules/voiceaccess.py` 37 to 50, `appModules/explorer.py` 534 to 550, `appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py` 372 to 389). For other programs NVDA says nothing (`NVDAObjects/UIA/__init__.py` 2528).
+
+Verbatim: says nothing for any program.
+
+What users hear: NVDA says "blank"; Verbatim is silent. No program is known to send one.
+
+**Pending** (Claude, 2027-01-02).
 
 ### The emoji panel as it opens, when File Explorer sends the event
 

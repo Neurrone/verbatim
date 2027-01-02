@@ -3,7 +3,7 @@
 //! takes (`findOverlayClasses`, 1221 to 1497), its override of how an
 //! ancestor is presented, and its handler of a notification.
 
-use verbatim_model::{Role, State};
+use verbatim_model::{NotificationProcessing, Role, State};
 
 use super::behaviours::{Behaviours, ClassRead, Is};
 use crate::features::announcement::Presented;
@@ -14,12 +14,22 @@ use crate::machinery::commands_and_events::events::{Ended, Verdict};
 use crate::machinery::cx::Cx;
 
 /// `event_UIA_notification`, 2528 to 2557: the text of a notification of the program
-/// that has the focus, or of one that a rule takes from any source.
-// TODO(port): one marked "most recent" stops earlier speech.
+/// that has the focus, or of one that a rule takes from any source. One marked "most
+/// recent" stops earlier speech, which during say-all ends the reading.
+// TODO(port): during say-all NVDA says that one at once and reads on
+// (`docs/roadmap/review.md`, "An interrupting priority that resumes").
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn notification(cx: &mut Cx, _on: &On, told: &Notification) -> Result<Verdict, Ended> {
     if told.text().is_empty() || !cx.read_for(SpokenIn::has_focus, told.spoken_in()) {
         return Ok(Verdict::Pass);
+    }
+    match told.processing() {
+        NotificationProcessing::ImportantMostRecent | NotificationProcessing::MostRecent => {
+            cx.stop_all_speech();
+        }
+        NotificationProcessing::ImportantAll
+        | NotificationProcessing::All
+        | NotificationProcessing::CurrentThenMostRecent => {}
     }
     cx.say([text_or_blank(told.text())]);
     Ok(Verdict::Pass)

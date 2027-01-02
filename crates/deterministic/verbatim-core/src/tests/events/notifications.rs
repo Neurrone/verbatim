@@ -76,7 +76,7 @@ fn a_notification_is_spoken_while_its_program_has_the_focus() {
     }
 }
 
-/// One with no text says nothing, and one of spaces is "blank".
+/// One with no text says nothing and stops nothing, and one of spaces is "blank".
 #[test]
 fn a_notification_with_no_text_says_nothing() {
     let mut rig = focused();
@@ -85,10 +85,32 @@ fn a_notification_with_no_text_says_nothing() {
         rig.heard_pumped(in_window(event, APP.run()))
     };
     told("").nothing();
-    assert_eq!(told(" "), ["say Blank"]);
+    assert_eq!(told(" "), ["stop all speech", "say Blank"]);
 }
 
-/// One that a rule takes from any source is spoken whichever program has the focus.
+/// One marked "most recent" stops earlier speech, and any other is queued behind it.
+#[test]
+fn only_a_most_recent_notification_stops_earlier_speech() {
+    let mut rig = focused();
+    for (processing, stops) in [
+        (NotificationProcessing::ImportantAll, false),
+        (NotificationProcessing::ImportantMostRecent, true),
+        (NotificationProcessing::All, false),
+        (NotificationProcessing::MostRecent, true),
+        (NotificationProcessing::CurrentThenMostRecent, false),
+    ] {
+        let did = rig.heard_pumped(in_window(said("Saved", processing), APP.run()));
+        let expected: &[&str] = if stops {
+            &["stop all speech", "say Saved"]
+        } else {
+            &["say Saved"]
+        };
+        assert_eq!(did, expected, "{processing:?}");
+    }
+}
+
+/// One that a rule takes from any source is spoken whichever program has the focus, and
+/// stops earlier speech as any other does.
 #[test]
 fn a_rule_has_another_programs_notification_spoken() {
     let allowing = |activity: &str| {
@@ -103,10 +125,13 @@ fn a_rule_has_another_programs_notification_spoken() {
         )
     };
     let all = || said("Left half", NotificationProcessing::All);
+    let newest = || said("Left half", NotificationProcessing::MostRecent);
     for of in [in_window, in_no_window] {
         let (did, _) = by_rules(allowing("AccSN1"), of(all(), another()));
         assert_eq!(did, ["say Left half"]);
-        let (did, _) = by_rules(allowing("else"), of(all(), another()));
+        let (did, _) = by_rules(allowing("AccSN1"), of(newest(), another()));
+        assert_eq!(did, ["stop all speech", "say Left half"]);
+        let (did, _) = by_rules(allowing("else"), of(newest(), another()));
         did.nothing();
     }
 }
