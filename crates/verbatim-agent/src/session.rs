@@ -140,10 +140,10 @@ mod tests {
             refuse_beside_verbatim(launched_in, || Ok(program.map(PathBuf::from)))
         };
         beside(None).unwrap();
-        beside(Some(r"f:\Verbatim\target\e2e-stage\verbatim-guardian.exe")).unwrap();
+        beside(Some(r"f:\Verbatim\target\e2e-stage\guardian.exe")).unwrap();
         for users in [
-            r"F:\verbatim\target\debug\verbatim-guardian.exe",
-            r"F:\other\target\e2e-stage\verbatim-guardian.exe",
+            r"F:\verbatim\target\debug\guardian.exe",
+            r"F:\other\target\e2e-stage\guardian.exe",
         ] {
             let refused = beside(Some(users)).unwrap_err().to_string();
             assert!(refused.starts_with("Verbatim is running"), "{refused}");

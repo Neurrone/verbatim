@@ -25,7 +25,7 @@ use crate::protocol::{Frame, KeysTo, KillOutcome, KillReach, ProcessState, Reque
 static USER_RUNS_ONE: AtomicBool = AtomicBool::new(false);
 
 /// The program of a Verbatim that is in no folder a test launches one from.
-const USERS: &str = r"C:\Program Files\Verbatim\verbatim-guardian.exe";
+const USERS: &str = r"C:\Program Files\Verbatim\guardian.exe";
 
 /// Which Verbatim the agents of this test process are told runs.
 #[expect(clippy::unnecessary_wraps, reason = "what the agent asks can fail")]
