@@ -39,7 +39,7 @@ def fault(kind, value, root):
         return None
     path, _, names = value.partition(",")
     file = root / path.strip().strip("`")
-    names = [name.strip().strip("`\"") for name in names.split(",") if name.strip()]
+    names = [name.strip().strip("`\"") for name in ([names] if kind == "guide" else names.split(",")) if name.strip()]
     if not file.is_file():
         return f"no file {path.strip()}"
     if not names:
@@ -50,7 +50,8 @@ def fault(kind, value, root):
         if kind == "guide":
             there = re.search(rf"^#+ {re.escape(name)}\s*$", text, re.M)
         elif file.suffix in (".rs", ".py"):
-            there = re.search(DEFINES + last + r"\b", text)
+            # A field or a variant opens its line.
+            there = re.search(rf"{DEFINES}{last}\b|^\s*(?:pub(?:\([^)]*\))? )?{last}\s*[,:({{=]", text, re.M)
         else:
             there = name in text
         if not there:
