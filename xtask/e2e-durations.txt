@@ -1,19 +1,19 @@
 # The median duration in seconds of each end-to-end scenario on GitHub's
-# runner, over the e2e jobs of 1 runs of CI on main, written by
+# runner, over the e2e jobs of 5 runs of CI on main, written by
 # `cargo xtask e2e-durations`; `cargo xtask e2e-plan` sizes the CI groups
 # by it.
 # One scenario per line: seconds, then the name.
-28.1 audio_device
-12.8 core_crashes
-6.4 delayed_descriptions
-43.7 keyboard_settings
-4.4 quit_with_the_verbatim_menu_open
-11.6 rules_reloaded
-9.9 selecting_text
-46.2 settings_dialog
-10.9 settings_not_saved
-53.2 speech_settings
+28.7 audio_device
+12.9 core_crashes
+8.4 delayed_descriptions
+44.5 keyboard_settings
+6.5 quit_with_the_verbatim_menu_open
+12.6 rules_reloaded
+11.3 selecting_text
+47.1 settings_dialog
+11.2 settings_not_saved
+54.0 speech_settings
 11.7 synth_settings_ring
-38.5 text_box_keys
-5.2 trace_dump
+39.8 text_box_keys
+7.3 trace_dump
 4.6 verbatim_menu_exit

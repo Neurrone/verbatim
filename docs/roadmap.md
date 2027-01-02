@@ -85,7 +85,7 @@ The settings dialog and what every later window stands on, ready for windows of 
 
 ### The redesign of Core and the crates around it
 
-Core's types, owners and layers made sound before the phases that build on them, and the crates around Core with it. Events and objects, focus, text and review wait for its table of controls (Dickson, 2027-01-01).
+Core's types, owners and layers made sound before the phases that build on them, and the crates around Core with it. Its table of controls, which events and objects, focus, text and review waited for, is built.
 
 - Depends on: Dickson's approval of the layers and crates, for all but its guards.
 - Exit: the states it names as impossible cannot be written, every scenario replays, and nothing is heard that was not decided.

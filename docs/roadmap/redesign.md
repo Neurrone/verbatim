@@ -17,7 +17,7 @@ Each by Dickson on 2027-01-01.
 - Core may be rewritten whole, and crates renamed, merged and split. It is replaced part by part where it stands, with no second Core beside it. A part whose design changes is written new, and replaces the old in one change.
 - States that cannot be right are made impossible to write: the main test of each step.
 - Core's source is in three folders and its machinery in six, with no compiler check of their order ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized"). A crate is judged by its boundary and its size, never by the files a change touches; the crates below are approved by that test. Facts about a control leave the focus.
-- Events and objects, focus and announcements, text, and review wait until the table of controls is built. The GUI, synthesizers and rule files may go on beside it.
+- Events and objects, focus and announcements, text, and review wait until the table of controls is built, as it now is. The GUI, synthesizers and rule files may go on beside the redesign.
 - When Core stops waiting for a program that does not answer, nothing is said of the focus until [the recovery from hung programs](resilience.md#hung-and-flooding-applications) is built.
 - Every fault found on the way is mended in the redesign, in the step that changes the code it is in, and none before it.
 - The synthesizers' interface is not changed, since the synthesizers become extensions.
