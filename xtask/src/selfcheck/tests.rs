@@ -277,6 +277,21 @@ fn a_hand_written_unsafe_impl_of_send_or_sync_is_a_prompt() {
     assert!(!Pattern::UnsafeSendSync.exact());
 }
 
+#[test]
+fn an_ignored_test_is_a_prompt_outside_the_matrix() {
+    let corpus = corpus(&[], &[], "");
+    let source = "#[ignore]\n#[ignore = \"flaky\"]\n#[cfg_attr(miri, ignore)]\n#[cfg_attr(test, allow(dead_code))]\n// #[ignore]\nlet s = \"#[ignore]\";\n";
+    assert_eq!(
+        patterns("crates/a/tests/a.rs", source, &corpus),
+        [1, 2, 3].map(|line| (line, Pattern::IgnoredTest))
+    );
+    assert!(!Pattern::IgnoredTest.exact());
+    assert_eq!(
+        patterns("crates/verbatim-api-matrix/src/plain.rs", source, &corpus),
+        []
+    );
+}
+
 /// The checklist is printed after the hits and the count, every item of
 /// it, whether there are hits or not.
 #[test]

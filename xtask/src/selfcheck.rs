@@ -73,6 +73,9 @@
 //! - A hand-written `unsafe impl Send` or `unsafe impl Sync`, in any Rust
 //!   code, tests included: whether a plain owned type could carry the value
 //!   instead is the builder's answer.
+//! - A test marked `#[ignore]`, which no run counts as left out, so that a
+//!   failing one so marked passes every check. The real-API matrix's tests are
+//!   all so marked, since a command of their own runs them, and are left out.
 
 mod change;
 mod prose;
@@ -116,6 +119,9 @@ const SNAPSHOT: &str = "snapshot.txt";
 /// The folder of the designs of work not yet built, whose documents name
 /// the symbols they plan.
 const DESIGNS: &str = "docs/design/";
+
+/// The folder of the real-API matrix, whose every test is ignored.
+const MATRIX: &str = "crates/verbatim-api-matrix/";
 
 /// The folder holding experiments' evidence.
 const EXPERIMENTS: &str = "experiments/";
@@ -166,6 +172,7 @@ enum Pattern {
     UncapturedSpeech,
     UnknownSymbol,
     UnsafeSendSync,
+    IgnoredTest,
 }
 
 impl Pattern {
@@ -198,6 +205,7 @@ impl Pattern {
             Self::UncapturedSpeech => "expected speech found in no NVDA capture",
             Self::UnknownSymbol => "backticked symbol found nowhere",
             Self::UnsafeSendSync => "hand-written unsafe impl of Send or Sync",
+            Self::IgnoredTest => "ignored test",
         }
     }
 }
@@ -452,7 +460,8 @@ fn file_hits(
                 judge(index, line_text)
                     .into_iter()
                     .filter(|(pattern, _)| {
-                        !(pattern.leaves_out_moved_lines() && moved.contains(&line))
+                        !(pattern.leaves_out_moved_lines() && moved.contains(&line)
+                            || *pattern == Pattern::IgnoredTest && file.starts_with(MATRIX))
                     })
                     .map(|(pattern, detail)| Hit {
                         file: file.to_owned(),

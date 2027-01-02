@@ -39,6 +39,14 @@ fn unsafe_send_sync(code: &str) -> Option<&'static str> {
     ["Send", "Sync"].into_iter().find(|marker| *marker == name)
 }
 
+/// Whether `code` marks a test ignored, always or by a `cfg_attr`.
+fn ignores_a_test(code: &str) -> bool {
+    code.contains("#[ignore")
+        || code
+            .split_once("cfg_attr(")
+            .is_some_and(|(_, attributes)| attributes.contains(", ignore"))
+}
+
 /// For each line of Rust `text`, whether its comment is prose: it has a
 /// comment, and the comment is not in, or a fence of, a fenced code block,
 /// read as [`docs::without_fences`] reads Markdown.
@@ -84,6 +92,12 @@ pub(super) fn rust_line(raw: &str, facts: LineFacts, corpus: &Corpus) -> Vec<(Pa
         hits.push((
             Pattern::UnsafeSendSync,
             format!("`unsafe impl {marker}`: answer why no owned type that is already {marker} can carry the value"),
+        ));
+    }
+    if ignores_a_test(&bare) {
+        hits.push((
+            Pattern::IgnoredTest,
+            "`#[ignore]`: answer what runs this test, since no check does or says so".to_owned(),
         ));
     }
     if facts.prose && code.len() < raw.len() {
