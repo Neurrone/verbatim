@@ -64,7 +64,7 @@ press shift+tab
 - A `then` after a key waits for the reader's speech of that key, which here is the item the key moved to. A `then` after a `key-down` or an `await-front`, and an `await-front` itself, do not wait for speech.
 - The agent cannot read the focus inside the shell's own windows: `until focus` fails there, where `until handled` ends on the reader's report.
 - Such a scenario is `local-only`, since what those windows hold differs from machine to machine.
-- Stopping the command itself while a key is down ends the agent before it can release the key: press and release that key by hand.
+- Stopping the command itself while a key is down ends the agent before it can release the key. The next command that starts an agent releases Shift, Control, Alt, the Windows keys, Insert and Caps Lock; until then, press and release that key by hand.
 
 To run against an agent of your own:
 

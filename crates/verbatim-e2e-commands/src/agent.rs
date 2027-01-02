@@ -7,10 +7,13 @@
 
 use std::fs;
 use std::net::TcpStream;
+use std::os::windows::io::AsRawHandle as _;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::WaitForSingleObject;
 use xtask::target_dir;
 
 /// Where the agent listens: the endpoint the end-to-end suite connects to.
@@ -23,6 +26,10 @@ pub const PORT: u16 = 44_001;
 /// other hang bounds, since it follows the agent's build, and the first
 /// start of a freshly written executable waits for the system to scan it.
 const AGENT_START: Duration = Duration::from_secs(30);
+
+/// How long the agent has to end by itself once its input closes, before it is
+/// ended by its handle. It only releases the modifier keys and exits.
+const AGENT_END: Duration = Duration::from_secs(5);
 
 /// Builds the agent in `root`.
 pub fn build(root: &Path) -> Result<(), String> {
@@ -38,8 +45,9 @@ pub fn build(root: &Path) -> Result<(), String> {
     }
 }
 
-/// The agent, started for the command and ended when dropped; the
-/// command's job ends it on every other path.
+/// The agent, started for the command and ended when dropped, by closing its
+/// input, so that it releases the keys a test left down first; the command's job
+/// ends it on every other path, and the next agent's start releases them then.
 pub struct Agent(Child);
 
 impl Agent {
@@ -59,6 +67,8 @@ impl Agent {
             .join(r"debug\verbatim-agent.exe");
         let mut child = Command::new(executable)
             .args(["--bind-address", "127.0.0.1", "--port", &port.to_string()])
+            .arg("--until-input-closes")
+            .stdin(Stdio::piped())
             .stdout(log("agent.out.log"))
             .stderr(log("agent.err.log"))
             .spawn()
@@ -81,35 +91,47 @@ impl Agent {
 
 impl Drop for Agent {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        end(&mut self.0, AGENT_END);
     }
+}
+
+/// Closes the input of `child`, which ends it, and ends it by its handle when it
+/// still runs after `limit`.
+fn end(child: &mut Child, limit: Duration) {
+    drop(child.stdin.take());
+    let limit = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX - 1);
+    // SAFETY: the child's own handle, open while `child` is.
+    let ended = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), limit) };
+    if ended != WAIT_OBJECT_0 {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Every path out of a command that started the agent, a failed run
-    /// and a panic included, drops it, and the drop ends that process.
+    /// Every path out of a command that started the agent, a failed run and a
+    /// panic included, drops it, and the drop ends that process: by its closed
+    /// input, which leaves it the time to release its keys, and by its handle
+    /// when it does not answer that.
     #[test]
-    fn dropping_the_agent_ends_its_process() {
-        let child = Command::new("ping")
-            .args(["-n", "60", "127.0.0.1"])
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("a process that waits");
-        let pid = child.id();
-        let alive = || {
-            let filter = format!("PID eq {pid}");
-            let listed = Command::new("tasklist")
-                .args(["/fi", &filter, "/fo", "csv", "/nh"])
-                .output()
-                .expect("tasklist runs");
-            String::from_utf8_lossy(&listed.stdout).contains(&format!("\"{pid}\""))
+    fn the_agent_ends_as_its_input_closes_or_by_its_handle() {
+        let ended = |program: &str, arguments: &[&str], limit| {
+            let mut child = Command::new(program)
+                .args(arguments)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .expect("a process that waits");
+            end(&mut child, limit);
+            let status = child.try_wait().expect("reads").expect("it has ended");
+            status.success()
         };
-        assert!(alive());
-        drop(Agent(child));
-        assert!(!alive());
+        // `sort` reads its input to the end; `ping` never reads any.
+        assert!(ended("sort", &[], AGENT_END), "it ended by itself");
+        let waits = ["-n", "60", "127.0.0.1"];
+        assert!(!ended("ping", &waits, Duration::ZERO), "it was ended");
     }
 }
