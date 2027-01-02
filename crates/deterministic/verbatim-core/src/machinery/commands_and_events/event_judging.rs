@@ -8,6 +8,10 @@
 //! An event whose reader broke its own rule ([`uia_events`](super::uia_events)), or a
 //! `WinEvent` whose window was never answered for or was left unread ([`Unread`]), ends
 //! before it: nothing of it is judged.
+//!
+//! [`RuleEvent`] is the one view of an event that the rules have, here and at its turn
+//! ([`rule_rounds`](crate::machinery::focus::rule_rounds)). What features see of it is
+//! [`FeatureEvent`](super::event_data::FeatureEvent).
 
 use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_protocol::peer::window::WindowFacts;

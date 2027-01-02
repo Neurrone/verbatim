@@ -378,7 +378,7 @@ impl FocusedRead {
     /// type that came with it
     /// ([`with_type_told`](crate::machinery::commands_and_events::event_data::with_type_told)).
     // TODO(port): the class name's and the framework's, which are judged as the focus
-    // arrives from its tell alone (`commands_and_events::event_data::told`).
+    // arrives from its tell alone (`commands_and_events::event_data::class_told`).
     pub(crate) fn unmade(&self) -> Option<StepFailed> {
         let of_type = self.control.control_type().err();
         let failed = of_type.or_else(|| self.alone.text_can_be_selected().err())?;
