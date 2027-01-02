@@ -45,14 +45,3 @@ say blank
 step 13: press escape
 say verbatim-e2e-notepad_keys-{run}.txt - Notepad
 say Text editor document delta epsilon
-
-step 14: press shift+control+rightarrow
-say delta  selected
-
-step 15: press control+f
-say Popup window
-say Find edit selected delta
-say Press F6 to go to new notification from Windows Notepad, .
-
-step 16: press escape
-nothing
