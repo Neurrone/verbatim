@@ -345,6 +345,8 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
         (READ, Check::Matched, refused),
         (BARRIER, Check::Matched, refused),
         (TEST, Check::Matched, None),
+        // Its node is there whether or not it matched.
+        (TEST, Check::Found, refused),
     ] {
         let found = when(Holds::Step(StepHolds { on, check }));
         assert_eq!(found, expected, "{on:?} {check:?}");

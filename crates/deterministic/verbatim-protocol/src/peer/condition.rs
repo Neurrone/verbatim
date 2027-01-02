@@ -16,7 +16,8 @@ use super::ids::{NamesIds, SeenRef, names_no_ids};
 pub struct StepHolds {
     /// The step.
     pub on: StepPlace,
-    /// What of it.
+    /// What of it, the one thing that a step of its kind answers: a batch whose step
+    /// answers another is refused.
     pub check: Check,
 }
 

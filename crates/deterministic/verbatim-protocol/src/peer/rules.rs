@@ -80,11 +80,13 @@ impl OpKind {
         matches!(self.gives(), Gives::Nodes)
     }
 
-    /// Whether a step of this kind answers `check`.
+    /// Whether a step of this kind answers `check`. Each kind answers at most one, by
+    /// which a reader knows what a condition tests from the step that it names: a test
+    /// gives the node it tested whether or not it matched, so it answers no `Found`.
     const fn answers(self, check: Check) -> bool {
         match check {
             Check::Matched => matches!(self, Self::Test),
-            Check::Found => !matches!(self.gives(), Gives::Nothing),
+            Check::Found => !matches!(self, Self::Test) && !matches!(self.gives(), Gives::Nothing),
         }
     }
 }
