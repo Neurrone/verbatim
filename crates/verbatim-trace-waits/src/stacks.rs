@@ -1,10 +1,35 @@
 //! The stacks of the waits and the samples, each frame named.
 
-use std::collections::HashSet;
-
 use crate::args::SymbolSources;
-use crate::collect::{FRAMES, KERNEL_SPACE, u32_at};
+use crate::collect::{KERNEL_SPACE, u32_at};
 use crate::{ThreadKey, Waits, server, symbols, u64_at};
+
+/// A stack, both its parts joined.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Stack {
+    pub(super) process: u32,
+    /// The return addresses, innermost first.
+    pub(super) addresses: Vec<u64>,
+}
+
+/// What the next stack walk on a processor is of.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum WalkOf {
+    /// The switch in that followed the long blocked wait of this index: where it waited.
+    Waited(usize),
+    /// The readying that ended it.
+    Readied(usize),
+    /// A readying `--stacks` asks for.
+    Readying,
+}
+
+/// A CPU sample with its stack.
+pub(super) struct Sampled {
+    pub(super) taken: i64,
+    pub(super) thread: ThreadKey,
+    /// Its stack's index in `walks`.
+    pub(super) stack: usize,
+}
 
 impl Waits {
     /// Whether `thread` is one `target` names: a thread of that name in
@@ -40,17 +65,58 @@ impl Waits {
             .any(|&thread| self.targets(thread, target))
     }
 
-    /// A readying's stack: the process and thread it was taken in at
-    /// offsets 8 and 12, then the return addresses from 16, named when
-    /// the stacks are reported.
-    pub(super) fn stack(&mut self, data: &[u8]) {
-        let process = u32_at(data, 8).unwrap_or(0);
+    /// A stack walk logged on `processor`: the time of its event, the process and
+    /// the thread it was taken in at offsets 0, 8 and 12, then the return addresses
+    /// from 16. A walk taken in the kernel comes with its event, and its user part,
+    /// when there is one, later and on any processor, as a walk of the same thread
+    /// and event time: it is joined to the first, or to each, since two events can
+    /// have one time.
+    pub(super) fn stack_walk(&mut self, processor: u16, data: &[u8]) {
+        let (Some(at), Some(process), Some(thread)) =
+            (u64_at(data, 0), u32_at(data, 8), u32_at(data, 12))
+        else {
+            return;
+        };
         let addresses: Vec<u64> = (16..data.len())
             .step_by(8)
             .filter_map(|offset| u64_at(data, offset))
-            .take(FRAMES)
             .collect();
-        *self.stacks.entry((process, addresses)).or_default() += 1;
+        let in_kernel = addresses.iter().all(|&address| address >= KERNEL_SPACE);
+        if !in_kernel && let Some(stacks) = self.user_part_due.remove(&(thread, at)) {
+            for stack in stacks {
+                self.walks[stack].addresses.extend(&addresses);
+            }
+            return;
+        }
+        let stack = self.walks.len();
+        match self.walk_due.remove(&processor) {
+            Some(WalkOf::Waited(wait)) => {
+                let wait = &mut self.long_blocks[wait];
+                if thread != wait.thread.0 {
+                    return;
+                }
+                wait.wait_stack = Some(stack);
+            }
+            Some(WalkOf::Readied(wait)) => self.long_blocks[wait].ready_stack = Some(stack),
+            Some(WalkOf::Readying) => self.readyings.push(stack),
+            None => {
+                let Some(taken) = self.sample_due.remove(&thread) else {
+                    return;
+                };
+                self.sampled.push(Sampled {
+                    taken,
+                    thread: self.key(thread),
+                    stack,
+                });
+            }
+        }
+        if in_kernel {
+            self.user_part_due
+                .entry((thread, at))
+                .or_default()
+                .push(stack);
+        }
+        self.walks.push(Stack { process, addresses });
     }
 
     /// A CPU sample: counted, with the module it was running in, when its
@@ -68,59 +134,11 @@ impl Waits {
         {
             return;
         }
-        self.sample_time.insert(id, time);
         let process = self.process_of.get(&thread).copied().unwrap_or(0);
         let module = self.module(process, address);
         self.samples += 1;
         *self.sampled_in.entry(module).or_default() += 1;
-        self.sample_pending.insert(id);
-    }
-
-    /// A collected sample's stack: each module on it counted once.
-    pub(super) fn sample_stack(&mut self, data: &[u8]) {
-        let process = u32_at(data, 8).unwrap_or(0);
-        let addresses: Vec<u64> = (16..data.len())
-            .step_by(8)
-            .filter_map(|offset| u64_at(data, offset))
-            .collect();
-        let modules: HashSet<String> = addresses
-            .iter()
-            .map(|&address| self.module(process, address))
-            .collect();
-        // A sample taken in the kernel walks its kernel part with its
-        // event, and the user part, when there is one, later, as a walk of
-        // the same thread and event time.
-        let kernel_only = addresses.iter().all(|&address| address >= KERNEL_SPACE);
-        self.sample_stacks.push((process, addresses));
-        let thread = u32_at(data, 12).unwrap_or(0);
-        if kernel_only {
-            let walked = (thread, u64_at(data, 0).unwrap_or(0));
-            self.sample_user_part
-                .insert(walked, self.sample_stacks.len() - 1);
-        }
-        let taken = self.sample_time.remove(&thread).unwrap_or(0);
-        self.sample_taken.push((taken, self.key(thread)));
-        for module in modules {
-            *self.sampled_under.entry(module).or_default() += 1;
-        }
-    }
-
-    /// The user part of collected sample `index`'s walk: added to its
-    /// stack, each module on it counted once.
-    pub(super) fn sample_user_stack(&mut self, index: usize, data: &[u8]) {
-        let process = u32_at(data, 8).unwrap_or(0);
-        let addresses: Vec<u64> = (16..data.len())
-            .step_by(8)
-            .filter_map(|offset| u64_at(data, offset))
-            .collect();
-        let modules: HashSet<String> = addresses
-            .iter()
-            .map(|&address| self.module(process, address))
-            .collect();
-        for module in modules {
-            *self.sampled_under.entry(module).or_default() += 1;
-        }
-        self.sample_stacks[index].1.extend(addresses);
+        self.sample_due.insert(id, time);
     }
 
     /// The image holding `address`, in `process` or the kernel.
@@ -171,7 +189,7 @@ impl Waits {
     }
 
     /// The name of the module holding `address`, or "?" when none does.
-    fn module(&self, process: u32, address: u64) -> String {
+    pub(super) fn module(&self, process: u32, address: u64) -> String {
         self.image_at(process, address)
             .map_or_else(|| "?".to_owned(), |(_, _, name)| name.clone())
     }

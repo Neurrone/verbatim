@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::collect::{LongWait, Scheduled};
+use crate::collect::{FRAMES, LongWait, Scheduled};
 use crate::cut::Cut;
+use crate::stacks::{Sampled, Stack};
 use crate::{ThreadKey, Waits, clock, symbols};
 
 /// A `KWAIT_REASON`'s name, as the kernel's headers give it.
@@ -188,9 +189,22 @@ pub(super) fn report_wakers(waits: &Waits, target: &str) {
 /// running in it, and by how many had it anywhere on their stack.
 pub(super) fn report_samples(waits: &Waits, target: &str, mut symbols: symbols::Symbols) {
     println!("{target:?}: {} samples", waits.samples);
+    // Each module anywhere on a sample's stack, counted once a sample.
+    let mut sampled_under: HashMap<String, usize> = HashMap::new();
+    for sample in &waits.sampled {
+        let stack = &waits.walks[sample.stack];
+        let modules: HashSet<String> = stack
+            .addresses
+            .iter()
+            .map(|&address| waits.module(stack.process, address))
+            .collect();
+        for module in modules {
+            *sampled_under.entry(module).or_default() += 1;
+        }
+    }
     for (title, counts) in [
         ("running in", &waits.sampled_in),
-        ("on the stack", &waits.sampled_under),
+        ("on the stack", &sampled_under),
     ] {
         let mut rows: Vec<_> = counts.iter().collect();
         rows.sort_by_key(|(_, count)| std::cmp::Reverse(**count));
@@ -204,7 +218,8 @@ pub(super) fn report_samples(waits: &Waits, target: &str, mut symbols: symbols::
     let mut running_in: HashMap<String, usize> = HashMap::new();
     let mut under: HashMap<String, usize> = HashMap::new();
     let mut calling_out: HashMap<String, usize> = HashMap::new();
-    for (process, addresses) in &waits.sample_stacks {
+    for sample in &waits.sampled {
+        let Stack { process, addresses } = &waits.walks[sample.stack];
         let functions: Vec<String> = addresses
             .iter()
             .map(|&address| waits.function(&mut symbols, *process, address))
@@ -329,11 +344,11 @@ pub(super) fn report_blocked(waits: &Waits, target: &str, mut symbols: symbols::
     for wait in order {
         println!("{}", blocked(waits, wait));
         for (title, stack) in [
-            ("where it waited", &wait.wait_stack),
-            ("where it was readied", &wait.ready_stack),
+            ("where it waited", wait.wait_stack),
+            ("where it was readied", wait.ready_stack),
         ] {
-            match stack {
-                Some((process, addresses)) => {
+            match stack.map(|stack| &waits.walks[stack]) {
+                Some(Stack { process, addresses }) => {
                     let image = waits.images.get(process).map_or("?", String::as_str);
                     println!("  {title}, in {image} {process}:");
                     for &address in addresses {
@@ -369,11 +384,11 @@ pub(super) fn report_timeline(waits: &Waits, target: &str, mut symbols: symbols:
     for wait in &waits.long_blocks {
         let mut text = vec![blocked(waits, wait)];
         for (title, stack) in [
-            ("where it waited", &wait.wait_stack),
-            ("where it was readied", &wait.ready_stack),
+            ("where it waited", wait.wait_stack),
+            ("where it was readied", wait.ready_stack),
         ] {
-            match stack {
-                Some((process, addresses)) => {
+            match stack.map(|stack| &waits.walks[stack]) {
+                Some(Stack { process, addresses }) => {
                     text.push(format!("  {title}:"));
                     text.extend(named(*process, addresses));
                 }
@@ -382,9 +397,13 @@ pub(super) fn report_timeline(waits: &Waits, target: &str, mut symbols: symbols:
         }
         entries.push((wait.from, text));
     }
-    for ((process, addresses), &(taken, thread)) in
-        waits.sample_stacks.iter().zip(&waits.sample_taken)
+    for &Sampled {
+        taken,
+        thread,
+        stack,
+    } in &waits.sampled
     {
+        let Stack { process, addresses } = &waits.walks[stack];
         let mut text = vec![format!(
             "{} sampled at {}",
             waits.label(thread),
@@ -484,21 +503,32 @@ pub(super) fn scheduled(waits: &Waits, event: &Scheduled) -> String {
     }
 }
 
-/// The readying stacks collected, each frame named by
-/// [`Waits::function`], the most frequent first, the top ten.
-pub(super) fn report_stacks(waits: &Waits, mut symbols: symbols::Symbols) {
+/// The readying stacks collected, each frame named by [`Waits::function`], and how
+/// many times each.
+pub(super) fn readied_from(
+    waits: &Waits,
+    symbols: &mut symbols::Symbols,
+) -> HashMap<Vec<String>, usize> {
     let mut named: HashMap<Vec<String>, usize> = HashMap::new();
-    for ((process, addresses), count) in &waits.stacks {
+    for &stack in &waits.readyings {
+        let Stack { process, addresses } = &waits.walks[stack];
         let image = waits.images.get(process).map_or("?", String::as_str);
         let frames: Vec<String> = std::iter::once(format!("in {image} {process}"))
             .chain(
                 addresses
                     .iter()
-                    .map(|&address| waits.function(&mut symbols, *process, address)),
+                    .take(FRAMES)
+                    .map(|&address| waits.function(symbols, *process, address)),
             )
             .collect();
-        *named.entry(frames).or_default() += count;
+        *named.entry(frames).or_default() += 1;
     }
+    named
+}
+
+/// The most frequent ten of [`readied_from`].
+pub(super) fn report_stacks(waits: &Waits, mut symbols: symbols::Symbols) {
+    let named = readied_from(waits, &mut symbols);
     let mut rows: Vec<_> = named.iter().collect();
     rows.sort_by_key(|(_, count)| std::cmp::Reverse(**count));
     for (frames, count) in rows.into_iter().take(10) {

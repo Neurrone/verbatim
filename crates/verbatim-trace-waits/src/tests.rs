@@ -15,7 +15,7 @@ use crate::collect::{
     CSWITCH, LONG_BLOCKED_MS, Lost, READY_THREAD, STATE_TERMINATED, THREAD_DC_START, THREAD_END,
     THREAD_START,
 };
-use crate::report::{blocked, ready_waits, scheduled, woken_by};
+use crate::report::{blocked, readied_from, ready_waits, scheduled, woken_by};
 
 /// `line`'s arguments, read.
 fn asked(line: &str) -> Result<Asked, String> {
@@ -493,6 +493,101 @@ fn a_report_lists_the_cut_waits_it_asks_for() {
     waits.window = parse_clock("00:00:01.3").zip(parse_clock("00:00:01.4005"));
     assert_eq!(about(&waits, 1), [Some(14_000_000)]);
     assert_eq!(about(&waits, 2), [None; 0]);
+}
+
+/// A stack walk's payload: the event's time, the process and thread walked, and
+/// the addresses.
+fn walked(at: u64, thread: u32, addresses: &[u64]) -> Vec<u8> {
+    let mut data = at.to_le_bytes().to_vec();
+    data.extend(10_u32.to_le_bytes());
+    data.extend(thread.to_le_bytes());
+    data.extend(addresses.iter().flat_map(|address| address.to_le_bytes()));
+    data
+}
+
+/// The address of a kernel frame.
+const KERNEL: u64 = collect::KERNEL_SPACE + 0x10;
+
+/// `--stacks` joins the user part of each readying's walk to its kernel part, though
+/// another comes between them, it is logged on another processor or two readyings
+/// have one time, so that two callers of one kernel function are two rows.
+#[test]
+fn a_readyings_stack_has_its_user_part() {
+    let _dbghelp = symbols::DBGHELP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut waits = Waits {
+        stack_target: Some("a.exe:*".to_owned()),
+        ..Waits::default()
+    };
+    waits.images.insert(10, "a.exe".to_owned());
+    waits.process_of.insert((1, 0), 10);
+    for (at, processor, waker) in [(100_u32, 0, 7), (100, 1, 8), (200, 0, 7), (200, 0, 7)] {
+        waits.thread_event(READY_THREAD, &readied(1), i64::from(at), processor);
+        waits.stack_walk(processor, &walked(u64::from(at), waker, &[KERNEL]));
+    }
+    waits.stack_walk(2, &walked(200, 7, &[0x70]));
+    waits.stack_walk(2, &walked(100, 8, &[0x80]));
+    waits.stack_walk(2, &walked(100, 7, &[0x70]));
+    // A walk of no event asked for.
+    waits.stack_walk(2, &walked(300, 7, &[0x90]));
+    let row = |user: &str| {
+        let frames = ["in a.exe 10", "0xffff800000000010", user];
+        frames.map(str::to_owned).to_vec()
+    };
+    assert_eq!(
+        readied_from(&waits, &mut symbols::Symbols::new(Vec::new(), None)),
+        HashMap::from([(row("0x70"), 3), (row("0x80"), 1)])
+    );
+}
+
+/// A timeline's waits and samples have both parts of their stacks too, each its own,
+/// and a wait's stack is only its own thread's.
+#[test]
+fn the_stacks_of_waits_and_samples_have_their_user_parts() {
+    let mut waits = Waits {
+        blocked_target: Some("a.exe:*".to_owned()),
+        sample_target: Some("a.exe:*".to_owned()),
+        ..Waits::default()
+    };
+    waits.images.insert(10, "a.exe".to_owned());
+    waits.process_of.insert((1, 0), 10);
+    let mut sample = 0_u64.to_le_bytes().to_vec();
+    sample.extend(1_u32.to_le_bytes());
+    waits.thread_event(CSWITCH, &switched(0, 1), 100, 0);
+    waits.thread_event(READY_THREAD, &readied(1), 200, 0);
+    waits.stack_walk(0, &walked(200, 7, &[KERNEL]));
+    waits.thread_event(CSWITCH, &switched(1, 0), 300, 0);
+    waits.stack_walk(0, &walked(300, 1, &[KERNEL + 1]));
+    waits.sample(&sample, 400);
+    waits.stack_walk(0, &walked(400, 1, &[KERNEL + 2]));
+    for (at, thread, user) in [(400, 1, 0x40), (200, 7, 0x20), (300, 1, 0x30)] {
+        waits.stack_walk(1, &walked(at, thread, &[user]));
+    }
+    waits.thread_event(CSWITCH, &switched(0, 1), 500, 0);
+    waits.thread_event(READY_THREAD, &readied(1), 600, 0);
+    waits.thread_event(CSWITCH, &switched(1, 0), 700, 0);
+    waits.stack_walk(0, &walked(700, 9, &[KERNEL]));
+
+    let addresses = |stack: usize| waits.walks[stack].addresses.clone();
+    let of_waits: Vec<_> = waits
+        .long_blocks
+        .iter()
+        .map(|wait| [wait.wait_stack, wait.ready_stack].map(|stack| stack.map(addresses)))
+        .collect();
+    assert_eq!(
+        of_waits,
+        [
+            [Some(vec![KERNEL + 1, 0x30]), Some(vec![KERNEL, 0x20])],
+            [None, None]
+        ]
+    );
+    let of_samples: Vec<_> = waits
+        .sampled
+        .iter()
+        .map(|sample| (sample.taken, addresses(sample.stack)))
+        .collect();
+    assert_eq!(of_samples, [(400, vec![KERNEL + 2, 0x40])]);
 }
 
 /// The address of a function `program` exports, a little past its start as

@@ -7,6 +7,7 @@ use windows::Win32::System::Diagnostics::Etw::{
 use windows::core::{GUID, PWSTR};
 
 use crate::args::Report;
+use crate::stacks::WalkOf;
 use crate::{ThreadKey, Waits, of_day, u64_at};
 
 /// The kernel's thread events (`Thread` in the kernel logger's MOF).
@@ -101,10 +102,10 @@ pub(super) struct LongWait {
     pub(super) from: Option<i64>,
     pub(super) to: i64,
     pub(super) waker: ThreadKey,
-    /// The stack it waited on, and the stack that readied it, each as a
-    /// process and return addresses, innermost first.
-    pub(super) wait_stack: Option<(u32, Vec<u64>)>,
-    pub(super) ready_stack: Option<(u32, Vec<u64>)>,
+    /// The stack it waited on, and the stack that readied it, each by its
+    /// index in `walks`.
+    pub(super) wait_stack: Option<usize>,
+    pub(super) ready_stack: Option<usize>,
 }
 
 /// The shortest blocked wait `--blocked` reports unless it is given
@@ -134,17 +135,7 @@ impl Waits {
         } else if header.ProviderId == PERF_INFO && opcode == SAMPLED_PROFILE {
             self.sample(data, time);
         } else if header.ProviderId == STACK_WALK && opcode == STACK {
-            if self.long_block_stack(processor, data) {
-                return;
-            }
-            let walked = (u32_at(data, 12).unwrap_or(0), u64_at(data, 0).unwrap_or(0));
-            if let Some(index) = self.sample_user_part.remove(&walked) {
-                self.sample_user_stack(index, data);
-            } else if self.sample_pending.remove(&walked.0) {
-                self.sample_stack(data);
-            } else if self.stack_pending.remove(&processor) {
-                self.stack(data);
-            }
+            self.stack_walk(processor, data);
         }
     }
 
@@ -166,7 +157,7 @@ impl Waits {
                 if let Some(new) = u32_at(data, 0) {
                     self.running.insert(processor, new);
                     if let Some(index) = self.awaiting_switch_in.remove(&new) {
-                        self.long_wait_pending.insert(processor, (index, true));
+                        self.walk_due.insert(processor, WalkOf::Waited(index));
                     }
                 }
                 self.cswitch(data, time);
@@ -179,7 +170,7 @@ impl Waits {
                         .as_ref()
                         .is_some_and(|target| self.targets(thread, target))
                     {
-                        self.stack_pending.insert(processor);
+                        self.walk_due.insert(processor, WalkOf::Readying);
                     }
                     self.ready_since.entry(id).or_insert(time);
                     *self.woken.entry(thread).or_default() += 1;
@@ -306,47 +297,8 @@ impl Waits {
             wait_stack: None,
             ready_stack: None,
         });
-        self.long_wait_pending.insert(processor, (index, false));
+        self.walk_due.insert(processor, WalkOf::Readied(index));
         self.awaiting_switch_in.insert(thread.0, index);
-    }
-
-    /// A stack walk on `processor` taken for a long blocked wait, its
-    /// kernel part or its user part: kept with the wait. Answers whether
-    /// it was one.
-    fn long_block_stack(&mut self, processor: u16, data: &[u8]) -> bool {
-        let walked = (u32_at(data, 12).unwrap_or(0), u64_at(data, 0).unwrap_or(0));
-        let part = self
-            .long_wait_pending
-            .remove(&processor)
-            .or_else(|| self.long_wait_user_part.remove(&walked));
-        let Some((index, waiting)) = part else {
-            return false;
-        };
-        let process = u32_at(data, 8).unwrap_or(0);
-        let addresses = (16..data.len())
-            .step_by(8)
-            .filter_map(|offset| u64_at(data, offset));
-        let wait = &mut self.long_blocks[index];
-        if waiting && walked.0 != wait.thread.0 {
-            return true;
-        }
-        let stack = if waiting {
-            &mut wait.wait_stack
-        } else {
-            &mut wait.ready_stack
-        };
-        // A walk's kernel part comes with its event, and its user part,
-        // when there is one, later, as a walk of the same thread and event
-        // time.
-        let had_kernel_part = stack.is_some();
-        stack
-            .get_or_insert((process, Vec::new()))
-            .1
-            .extend(addresses);
-        if !had_kernel_part {
-            self.long_wait_user_part.insert(walked, (index, waiting));
-        }
-        true
     }
 
     fn cswitch(&mut self, data: &[u8], time: i64) {

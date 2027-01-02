@@ -83,7 +83,7 @@
 //! Tier: tool, a binary with no library API, run by `cargo xtask trace waits <trace.etl> [process.exe ...]`. It reads a Windows Performance Recorder trace of the CPU's scheduling through Windows' event consumer (`OpenTraceW` and `ProcessTrace`), which needs no elevation for a trace file, and attributes a slow hand-off to a thread that was ready and not run. Its reports are those its argument parsing declares.
 //!
 //! - Windows reuses an ended thread's id, so the next start with that id is counted as a new thread, with its own name and figures.
-//! - A wait's stacks are joined from two walks of the same thread with the same event time, the kernel's logged with the event and the user frames later.
+//! - Every stack is joined from two walks of the same thread with the same event time, the kernel's logged with the event and the user frames later.
 //! - Symbols come through `DbgHelp` from the images' own folders; `--symbol-server`, off by default, fetches PDBs from Microsoft's public symbol server into a cache (`server.rs`).
 //! - The event layouts it reads are the kernel's documented ones on 64-bit Windows, written as offsets in the code.
 
@@ -123,7 +123,7 @@ use report::{
     report, report_blocked, report_by_name, report_samples, report_schedule, report_stacks,
     report_timeline, report_wakers,
 };
-use stacks::symbols_from;
+use stacks::{Sampled, Stack, WalkOf, symbols_from};
 
 /// A thread as the reports count it: its id, and how many threads with
 /// that id ended before it started, since Windows reuses an ended thread's
@@ -175,26 +175,28 @@ struct Waits {
     running: HashMap<u16, u32>,
     /// The thread name whose readying stacks are collected, if any.
     stack_target: Option<String>,
-    /// Processors whose next stack walk is a collected readying's.
-    stack_pending: HashSet<u16>,
-    /// The readying stacks collected, each as its process and return
-    /// addresses, innermost first, and how many times each.
-    stacks: HashMap<(u32, Vec<u64>), usize>,
+    /// The stacks walked.
+    walks: Vec<Stack>,
+    /// What the next stack walk on a processor is of.
+    walk_due: HashMap<u16, WalkOf>,
+    /// The user parts still to come of `walks`, by the thread walked and the
+    /// event's time as the walk gives it.
+    user_part_due: HashMap<(u32, u64), Vec<usize>>,
+    /// The readyings `--stacks` collects, each by its stack's index in `walks`.
+    readyings: Vec<usize>,
     /// Each process's loaded images: base, size and file name; the
     /// kernel's under process 0.
     modules: HashMap<u32, Vec<(u64, u64, String)>>,
     /// The thread name whose CPU samples are collected, if any.
     sample_target: Option<String>,
-    /// Sampled threads whose next stack walk is their sample's.
-    sample_pending: HashSet<u32>,
+    /// Sampled threads whose next stack walk is their sample's, and when that
+    /// was taken.
+    sample_due: HashMap<u32, i64>,
     /// How many samples were taken, and in which module each was running.
     samples: usize,
     sampled_in: HashMap<String, usize>,
-    /// How many samples had each module anywhere on their stack.
-    sampled_under: HashMap<String, usize>,
-    /// Each collected sample's stack: its process and return addresses,
-    /// innermost first.
-    sample_stacks: Vec<(u32, Vec<u64>)>,
+    /// The samples collected, each with its stack.
+    sampled: Vec<Sampled>,
     /// Each image's path on its device, by its process (0 for the
     /// kernel's) and base.
     paths: HashMap<(u32, u64), String>,
@@ -205,12 +207,6 @@ struct Waits {
     /// Threads woken from a long wait whose next switch in records the
     /// stack they waited on, with the wait's index.
     awaiting_switch_in: HashMap<u32, usize>,
-    /// Processors whose next stack walk belongs to a long wait: its index,
-    /// and whether it is the waiting stack (else the readying one).
-    long_wait_pending: HashMap<u16, (usize, bool)>,
-    /// The user parts still to come of those walks, by the thread walked
-    /// and the event's time as the walk gives it.
-    long_wait_user_part: HashMap<(u32, u64), (usize, bool)>,
     /// The shortest blocked wait `--blocked` reports, in 100-nanosecond
     /// units.
     long_blocked: i64,
@@ -218,15 +214,6 @@ struct Waits {
     /// 100-nanosecond units: blocked waits and samples outside it are not
     /// kept.
     window: Option<(i64, i64)>,
-    /// When each sampled thread's pending sample was taken.
-    sample_time: HashMap<u32, i64>,
-    /// When each collected sample was taken, and its thread, in the order
-    /// of `sample_stacks`.
-    sample_taken: Vec<(i64, ThreadKey)>,
-    /// The user parts still to come of collected samples' walks, by the
-    /// thread walked and the event's time as the walk gives it: the
-    /// sample's index in `sample_stacks`.
-    sample_user_part: HashMap<(u32, u64), usize>,
     /// The window `--schedule` reports, as times of day (UTC) in
     /// 100-nanosecond units, and every context switch and readying in it,
     /// of any thread on any processor.
