@@ -1,6 +1,6 @@
 # The redesign of Core and the crates around it
 
-Core's types, owners and layers made sound before the phases that build on them, and the crates around Core with it. It comes before the rest of [events and objects](events-objects.md) (Dickson, 2027-01-01).
+Core's types, owners and layers made sound before the phases that build on them, and the crates around Core with it. It comes before the rest of [events and objects](events-objects.md).
 
 ## The cause
 
@@ -10,8 +10,6 @@ Core's types, owners and layers made sound before the phases that build on them,
 - Each kind of focus took back by hand, on giving up, that it was the last one told. A kind that forgot would have had the same focus refused when told again.
 
 ## Decided
-
-Each by Dickson on 2027-01-01.
 
 - A healthy codebase matters more than a count of tokens or a date. No date binds the redesign.
 - Core may be rewritten whole, and crates renamed, merged and split. It is replaced part by part where it stands, with no second Core beside it. A part whose design changes is written new, and replaces the old in one change.
@@ -40,7 +38,7 @@ The steps in outline, each split into items as it is designed.
 - [x] Exact types for a request's time limit, which its owner holds, and for a reader's life, whose state only `Links` changes (`crates/deterministic/verbatim-core/src/machinery/processes/links.rs`), by a step that must say what comes next. A type for each kind of reader is for [the extension host phase](extension-host.md). A job's wait and the kinds of reply stay as they are, since other types would move their checks and not end them (Claude, 2027-01-02).
 - [x] One proposal of a focus with one named ending.
 - [x] A fact that is lacking, failed or not asked is told apart where Core keeps it, and what is said of a control always has a role, the unknown one where it could not be read (Claude, 2027-01-02).
-- [ ] Exact types for who told an event. That of where a control came from comes with [the first second source](extension-scope.md#nonstandard-sources-of-accessibility-trees), and a follow belongs to who asked for it from [the second follower](events-objects.md) on (Dickson, 2027-01-02).
+- [ ] Exact types for who told an event. That of where a control came from comes with [the first second source](extension-scope.md#nonstandard-sources-of-accessibility-trees), and a follow belongs to who asked for it from [the second follower](events-objects.md) on.
 - [x] The table of controls, with a navigator as its second user.
 - [x] Announcements, commands and settings: the reason a control is spoken for carries what is said of it, a focus command says whether its key passes, and the settings dialog asks by one of three messages.
 - [x] The crates around Core, in this order, each landing alone:

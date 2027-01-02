@@ -70,7 +70,7 @@ pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, S
 
 /// The hash a blob is stored under: SHA-256, which a collision is not
 /// considered for, by accident or by design. The thread that stores the blob
-/// works it out (Dickson, 2026-12-23): large text is in the lines, so only the
+/// works it out: large text is in the lines, so only the
 /// few small files that Verbatim loads get one.
 #[must_use]
 pub fn hash_of(bytes: &[u8]) -> Hash {

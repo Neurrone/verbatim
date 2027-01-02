@@ -1,6 +1,6 @@
 # Lints and unsafe
 
-The design for lints and unsafe code, built with [the skeleton](../roadmap.md#skeleton), its remaining work in [the resilience phase](../roadmap/resilience.md#moved-from-the-skeleton). Non-test code is made unable to panic on data by a set of denied Clippy lints, a miss that could only be a logic bug is removed by construction rather than defaulted, unsafe code is confined to small wrapper crates, sizes that applications control are bounded, terminal alignment stops being quadratic, and the parsers get generated tests and fuzzing. It is the prevention behind [containment](../../books/dev/src/explanation/design/containment.md) and [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), which bound a panic's impact but make every panic in Core cost a restart. Decided with Dickson on 2026-11-05.
+The design for lints and unsafe code, built with [the skeleton](../roadmap.md#skeleton), its remaining work in [the resilience phase](../roadmap/resilience.md#moved-from-the-skeleton). Non-test code is made unable to panic on data by a set of denied Clippy lints, a miss that could only be a logic bug is removed by construction rather than defaulted, unsafe code is confined to small wrapper crates, sizes that applications control are bounded, terminal alignment stops being quadratic, and the parsers get generated tests and fuzzing. It is the prevention behind [containment](../../books/dev/src/explanation/design/containment.md) and [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), which bound a panic's impact but make every panic in Core cost a restart. Decided on 2026-11-05.
 
 ## 1. The lint set
 
@@ -15,7 +15,7 @@ The lints are denied in the root `Cargo.toml`'s `[workspace.lints.clippy]`, and 
 
 What is exempt, each by one attribute with its reason:
 
-- Tests: the root `clippy.toml`, and the one the crates on a reducer's path share, set `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`; each crate root takes `cfg_attr(test, allow(...))` for the rest, and each integration test, example and build script allows the set in its own root, since Clippy counts only `#[test]` functions and `#[cfg(test)]` modules as tests. Reason: a panic is how a test fails, and how a build script reports one. The same attributes of crate roots and integration tests take `wildcard_enum_match_arm`, so a test may pick the kinds it is about; one that says that nothing else came panics at any other kind (Dickson, 2026-12-26).
+- Tests: the root `clippy.toml`, and the one the crates on a reducer's path share, set `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`; each crate root takes `cfg_attr(test, allow(...))` for the rest, and each integration test, example and build script allows the set in its own root, since Clippy counts only `#[test]` functions and `#[cfg(test)]` modules as tests. Reason: a panic is how a test fails, and how a build script reports one. The same attributes of crate roots and integration tests take `wildcard_enum_match_arm`, so a test may pick the kinds it is about; one that says that nothing else came panics at any other kind.
 - Test-only crates and developer tools, never shipped: mockapp, `verbatim-e2e`, `verbatim-e2e-commands`, `verbatim-matrix-scan`, `verbatim-agent`, `verbatim-test-console`, `verbatim-test-log`, `verbatim-test-temp`, `verbatim-trace-waits`, `xtask` and the UIA facts' programs under `uia-facts/`, each with one crate-level allow.
 - `verbatim-event-record`, `verbatim-term-sim` and `verbatim-ext`, each with one crate-level allow, so their violations are not fixed.
 
@@ -90,7 +90,7 @@ What is heard for ordinary output does not change; the existing alignment tests 
 
 ## 8. Generated tests and fuzzing at the parsers
 
-Every parser of data from outside Verbatim gets generated tests (any input: no panic, no read past the end, and its stated round trip or invariant), and fuzzing, highest exposure first: the frame and raw-section decoders, terminal alignment and the control-plane reader, then the configuration and package readers and the synthesizer escapes (the security model's X12). A short run per change and a longer one nightly; each failure is kept as a fixed regression test. Kani proofs are not used; generated tests take their place (Dickson). Settings loading and applying are [the configuration profiles phase](../roadmap/profiles.md)'s.
+Every parser of data from outside Verbatim gets generated tests (any input: no panic, no read past the end, and its stated round trip or invariant), and fuzzing, highest exposure first: the frame and raw-section decoders, terminal alignment and the control-plane reader, then the configuration and package readers and the synthesizer escapes (the security model's X12). A short run per change and a longer one nightly; each failure is kept as a fixed regression test. Kani proofs are not used; generated tests take their place. Settings loading and applying are [the configuration profiles phase](../roadmap/profiles.md)'s.
 
 ## Limitations
 

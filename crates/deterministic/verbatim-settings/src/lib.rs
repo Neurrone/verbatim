@@ -311,7 +311,7 @@ pub type PitchChange = Bounded<-100, 100>;
 section! {
     /// The `[audio]` section of `settings.toml`: the sounds Verbatim plays, and the
     /// audio device. The volume of speech is each synthesizer's own setting, and
-    /// there is no volume over both (Dickson, 2026-12-27).
+    /// there is no volume over both.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(default)]
     pub struct AudioConfig {

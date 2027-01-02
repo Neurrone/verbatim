@@ -37,17 +37,17 @@ Option A, Core judges every object: Core ports `_findSimpleNext`; each tree move
 
 Option B, the reader judges: Core sends a walk with two matchers, one for an unavailable object and one for content, and the reader answers only the object it stops at. One crossing a move. It needs a matcher form for blank strings, in the extension grammar, a public contract.
 
-**Option A: Core judges every object in object navigation and simple review (Dickson, 2026-12-27).** Extension rules correct the control that is judged, and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). A reader judging raw facts would skip or stop at the wrong objects wherever a rule corrects a control: a pane that a rule calls an edit field is content, and the reader would pass it without telling Core. So option B is rejected, and the walks a reader runs return facts for Core to judge.
+**Option A: Core judges every object in object navigation and simple review.** Extension rules correct the control that is judged, and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). A reader judging raw facts would skip or stop at the wrong objects wherever a rule corrects a control: a pane that a rule calls an edit field is content, and the reader would pass it without telling Core. So option B is rejected, and the walks a reader runs return facts for Core to judge.
 
 A walk that passes over several panes misses the budget, 10 ms from the key to the speech queued ("The simple tree" below gives its cost). Fetching several candidates in one request would save little of it, by an estimate from recorded requests (Claude, 2027-01-02): most of the time is in the calls into the program, and not in the messages between our processes. A remote program for these walks is not measured yet. A walk of raw siblings (`Siblings::Raw`), for long runs of hidden ones, is a kind already approved ([the typed protocol](typed-protocol.md)) and not built.
 
 ## Decisions
 
 - Both trees are ported: the full tree and simple review, chosen by `simpleReviewMode` with NVDA's name, simple review off by default where NVDA's is on; next and previous in flow use the simple tree in either setting, as NVDA's do ([the parity entry](../parity/review.md), "Navigation tree shape").
-- Core judges every object (Dickson, 2026-12-27), so no batch step is added; "The simple tree" gives the options and the reason.
+- Core judges every object, so no batch step is added; "The simple tree" gives the options and the reason.
 - `simpleReviewMode` is in the settings file, as `simple_review_mode`; `followFocus` joins it when the review row builds it.
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
-- Dickson ruled on 2026-12-09: this work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
+- This work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
 - What is so now, beyond that ruling: those unit tests are there, and the moves, in both trees, are also recorded in scenarios, beside NVDA's speech.
 
 The decisions this design makes are Claude's, listed in "Claude's decisions" for Dickson to reverse.

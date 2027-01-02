@@ -11,7 +11,7 @@ Verbatim:
 - The first wait is five seconds. **Approved**.
 - A Verbatim being replaced plays no exit sound and stops at once, which saves about a second (the exit sound took 1.08 of the 1.4 seconds a replacement took); every other way Verbatim quits still plays it. **Approved**.
 - When ending the old process fails, or it does not exit once ended, Verbatim shows the box "Couldn't end the running Verbatim, abandoning start." with the detail after it, as NVDA has the exception, and does not start. **Pending**: built with no recorded decision.
-- A launch that cannot create or open the instance pipe, or cannot ask the running Verbatim, shows a box of the same form and does not start. So does one the running Verbatim declines because it could not check the launch's process: "Couldn't replace the running Verbatim, which is still running. Abandoning start." NVDA has no such pipe. **Approved** (Dickson, 2026-12-17).
+- A launch that cannot create or open the instance pipe, or cannot ask the running Verbatim, shows a box of the same form and does not start. So does one the running Verbatim declines because it could not check the launch's process: "Couldn't replace the running Verbatim, which is still running. Abandoning start." NVDA has no such pipe. **Approved**.
 
 ### The menu's Exit
 
@@ -63,9 +63,9 @@ NVDA resets a configuration file that fails to load and shows the box "Configura
 Verbatim:
 
 - Takes input while the box is open, following the rule NVDA's source gives any modal message box: the menu opens, its Settings and Exit are refused, every box up is raised and the newest focused, and Verbatim says "Action unavailable while a dialog requires a response" (`gui/blockAction.py` 25 to 31, 55 to 59 and 100 to 104; `gui/message.py` 771 and 819 to 827). **Approved**.
-- A bad file that cannot be moved to its backup, as while a backup program holds a good one open, is never written over: each save tries the backup first, and writes nothing and logs a warning while it fails. NVDA removes the older backup, fails to rename, and writes over the file at its next save (`config/__init__.py` 545 to 562 and 717 to 737). **Approved** (Dickson, 2026-12-27).
-- Shows NVDA's box, in NVDA's words, once a synthesizer runs to say it. A page of the settings asked for before that opens then too, with the box over it, since the user asked before there was a box; one asked for while the box is up is refused as above. NVDA has its synthesizer before it shows any window, so no page can be asked for before the box. As in NVDA, the words are the same where another program only held the file. Such a file is left as it was while it is held, though the box says it was reset; the first save after that moves it to the backup. **Approved** (Dickson, 2026-12-28).
-- One bad value fails the whole file, where NVDA keeps the other values; a number out of range costs only its own setting, used as the nearer end of the range. **Approved** (Dickson, 2026-12-28) until [the configuration profiles phase](../roadmap/profiles.md).
+- A bad file that cannot be moved to its backup, as while a backup program holds a good one open, is never written over: each save tries the backup first, and writes nothing and logs a warning while it fails. NVDA removes the older backup, fails to rename, and writes over the file at its next save (`config/__init__.py` 545 to 562 and 717 to 737). **Approved**.
+- Shows NVDA's box, in NVDA's words, once a synthesizer runs to say it. A page of the settings asked for before that opens then too, with the box over it, since the user asked before there was a box; one asked for while the box is up is refused as above. NVDA has its synthesizer before it shows any window, so no page can be asked for before the box. As in NVDA, the words are the same where another program only held the file. Such a file is left as it was while it is held, though the box says it was reset; the first save after that moves it to the backup. **Approved**.
+- One bad value fails the whole file, where NVDA keeps the other values; a number out of range costs only its own setting, used as the nearer end of the range. **Approved** until [the configuration profiles phase](../roadmap/profiles.md).
 
 ### A built-in module that fails to load
 
@@ -79,7 +79,7 @@ NVDA follows Windows' language until the user chooses another (`general.language
 
 Verbatim uses English until `locale` in the settings file names a language, whatever Windows' language is.
 
-**Approved** (Dickson, 2026-12-27), until Verbatim's translations ship; it then follows Windows' language, as NVDA does.
+**Approved**, until Verbatim's translations ship; it then follows Windows' language, as NVDA does.
 
 ### Keys that open a window of the settings
 
@@ -87,7 +87,7 @@ NVDA has a key for each of several panels of its settings, among them NVDA+Contr
 
 Verbatim has none of them: its settings are easy enough to reach by the menu's Settings item, and Select Synthesizer by "Change..." on their Speech page, so the keys are free for other commands. Until one takes them they go to the application, as any key with the Verbatim key that no command has.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The settings dialog's speech controls
 
@@ -103,7 +103,7 @@ NVDA's windows are light whatever Windows' setting for applications says: nothin
 
 The settings dialog, Select Synthesizer, the message boxes and the Verbatim menu are dark where that setting is. A window that is open as the setting changes is drawn partly in both, and some of its text cannot be read until it is opened again. A contrast theme that is on as Verbatim starts wins over it, and they have the theme's colours; one turned on later, where that setting stays dark, is followed wholly from Verbatim's next start. What a screen reader says of them is the same.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### A minimized settings dialog
 
@@ -111,7 +111,7 @@ NVDA's settings dialog can be maximized and minimized (`gui/settingsDialogs.py` 
 
 Verbatim's has both buttons too. Chosen again in the menu, a minimized dialog is restored, maximized if it was, with the focus on the control that had it. It is restored too before a box or Select Synthesizer opens over it, since the focus comes back to it when that closes.
 
-**Approved** (Dickson, 2027-01-01), with no second copy of the dialog opened.
+**Approved**, with no second copy of the dialog opened.
 
 ### The Speech page's label and texts
 
@@ -119,7 +119,7 @@ NVDA's Speech panel explains none of its settings, and calls one "Delayed descri
 
 Verbatim's page begins with a paragraph, as the Audio page does. Inflection, delayed descriptions, the capital pitch change and the spelling functionality have texts that explain them, each shown and said as the control is focused. The label of delayed descriptions says that they are phonetic, when they come and that the setting is of all synthesizers. The words are in `crates/verbatim-i18n/i18n/en/verbatim.ftl`.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### Enter in the settings dialog
 
@@ -133,15 +133,15 @@ Verbatim: Enter on a focused button activates that button, so Enter on Cancel ca
 
 NVDA's Apply keeps the user waiting until every page is saved, then focuses the list of categories (`gui/settingsDialogs.py`, `postInit`, 687 to 695). Verbatim's does not, and its answer comes later where an audio device is slow to open. The focus then goes to the list too, unless the user has moved it since pressing Apply: it stays where they are, and they hear nothing.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The Audio page's introduction
 
 NVDA's Audio panel has no text before its controls: the focus entering it is said as "Audio  property page" and then the control (captured, 2026-12-28; `AudioPanel`, `gui/settingsDialogs.py` 3688 to 3760). Nothing there says that the volume of speech is on another panel.
 
-Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab or Alt+Tab (`audio-about` in `crates/verbatim-i18n/i18n/en/verbatim.ftl`). It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, by Control+Shift+Tab and as the dialog opens at the page, says it in the same words, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27). The volume of sounds following the voice and the awake time have texts that explain them, too.
+Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab or Alt+Tab (`audio-about` in `crates/verbatim-i18n/i18n/en/verbatim.ftl`). It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, by Control+Shift+Tab and as the dialog opens at the page, says it in the same words, and Tab does not stop on it. Such explanations are wanted. The volume of sounds following the voice and the awake time have texts that explain them, too.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### Skipping the effects of the audio device
 
@@ -149,7 +149,7 @@ NVDA has no such setting: its streams are opened as Windows opens any (`nvda/nvd
 
 Verbatim's Audio page ends with a check box, "Skip audio effects", off at first: "Stops effects like an equaliser from applying to Verbatim's audio. May reduce latency on some devices." On, speech, sounds and the white noise are played without the effects Windows or the driver adds, but for those a device always applies. The check box is there only while the output device shown on the page can play so, and what it holds is kept while it is not.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The Keyboard page
 
@@ -162,7 +162,7 @@ Verbatim's has the layout, "Select Verbatim Modifier Keys", the two interruption
 - The list, the interruption by typed characters and the multiple key press timeout have texts that explain them, each shown and said as the focus enters the list or comes to the control.
 - Until the user changes the list, the keys are the layout's default ones, so that choosing the laptop layout alone makes Caps Lock one too ("Spoken vocabulary and key layouts" in [input](input.md)). The list shows that only once the layout is kept, so the layout is described each time it is focused as "The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below." Once the user has changed any of the three, even back again, the keys are theirs in both layouts, and only taking the three out of the settings file gives them back to the layout.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The logging level's page and when it takes effect
 
@@ -170,7 +170,7 @@ NVDA has "Logging level:" in the "General" group of its Privacy and Security pan
 
 Verbatim has it on the General page, after the start and exit sounds, since it has no Privacy and Security page yet, and a new level is used at the next start. The control says so each time it is focused: "Logging level: combo box info collapsed The logging level takes effect the next time Verbatim starts. Alt+ o". Verbatim asks before a more detailed level as NVDA does, in the same words. It has no unredacted level.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### OK after a failed save
 
@@ -178,7 +178,7 @@ NVDA's OK and Apply change the settings in use and write no file: the file is wr
 
 Verbatim's OK and Apply write the file too. When that fails, the changes are in use, and Verbatim shows a box with the first of NVDA's texts, whatever the error, titled "Error", over the dialog, which stays open with the focus where it was: "Error dialog Could not save configuration - probably read only file system", "OK button". A further OK tries the save again, so the user is never left to think that a change was kept.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### A setting a command changes while the dialog is open
 
@@ -186,7 +186,7 @@ NVDA's OK and Apply write most controls of each panel that was opened, changed o
 
 Verbatim sends only what the user changed in the dialog, so a value that a command changed meanwhile stays.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The terminal settings
 

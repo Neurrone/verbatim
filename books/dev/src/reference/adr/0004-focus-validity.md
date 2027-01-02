@@ -1,6 +1,6 @@
 # ADR 0004: One definition of focus validity, decided in Core
 
-Status: decided, 2026-11-18, by Dickson, except the decisions marked "(Claude, 2026-11-18)", which were reported to him. [ADR 0007](0007-the-rewrite.md) amends it where it says so: it ports NVDA's pump whole, replacing the rejection of the pump below, and the caret key's wait runs NVDA's loop in place of the confirming read. [Focus in Core](../../explanation/design/focus-in-core.md) and [Core's pump, drain and waits](../../explanation/design/pump.md) explain how it works today, and the code's documentation, [verbatim-ia2](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-ia2/src/lib.rs)'s among it, describes the code. Every rule, with NVDA's source, is in [the parity entry for focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md).
+Status: decided, 2026-11-18. The decisions marked "(Claude, 2026-11-18)" were reported to Dickson. [ADR 0007](0007-the-rewrite.md) amends it where it says so: it ports NVDA's pump whole, replacing the rejection of the pump below, and the caret key's wait runs NVDA's loop in place of the confirming read. [Focus in Core](../../explanation/design/focus-in-core.md) and [Core's pump, drain and waits](../../explanation/design/pump.md) explain how it works today, and the code's documentation, [verbatim-ia2](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-ia2/src/lib.rs)'s among it, describes the code. Every rule, with NVDA's source, is in [the parity entry for focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md).
 
 This record rests on [ADR 0003](0003-readers-tell-core-asks.md): readers tell Core of each event, read only when Core asks, and Core holds every rule that decides what is spoken.
 
@@ -47,12 +47,12 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 
 ## Rules from extensions
 
-Built in part: `refuse`, `trust-focus`, `allow-repeat` and `use-inner-window` by the object's own facts and by the committed focus; the roadmap has the rest. Extensions correct which focuses count by rules, never by code (Dickson, 2026-12-24); [the rules of extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "Refusing a focus", has the facts and actions named here.
+Built in part: `refuse`, `trust-focus`, `allow-repeat` and `use-inner-window` by the object's own facts and by the committed focus; the roadmap has the rest. Extensions correct which focuses count by rules, never by code (2026-12-24); [the rules of extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "Refusing a focus", has the facts and actions named here.
 
 - **The definition has these rows, in this order:** a `refuse` that names only what the event carries; where the event comes from, lifted by `allow-any-source`; the read; `use-inner-window`, which puts a control inside the window in the candidate's place; every other `refuse`; the focused state, lifted by `trust-focus`; and the duplicate test, lifted by `allow-repeat`.
 - **What the rules need of an MSAA candidate is asked in requests of their own,** once its one read has told the role and states, and only while a rule is still possible, because those two decide most rules (Claude, 2026-12-30). The candidate's job waits for the answer as it does for its other reads, so there is no new waiting state.
 - **A UI Automation candidate still needs no read,** so a rule there names only what the event carries.
-- **`allow-repeat` lifts the duplicate test.** A focus on a control so marked is never a duplicate, in either interface, as in NVDA (Dickson, 2026-12-28).
+- **`allow-repeat` lifts the duplicate test.** A focus on a control so marked is never a duplicate, in either interface, as in NVDA (2026-12-28).
 
 ## Options weighed
 
@@ -71,7 +71,7 @@ Built in part: `refuse`, `trust-focus`, `allow-repeat` and `use-inner-window` by
 - **Comparing against a second read of the old object.** Rejected. NVDA once compared its new focus object with the old one and removed the check, because reading the old object again found its position's new occupant, so a deleted item's replacement went unspoken. Verbatim compares with its own record of what it said, which no later read changes.
 - **File Explorer's rule refusing a focus at the last focus's ids whatever came between.** NVDA has it for some Explorer list views. Removed: after Delete on the desktop it silenced the next file, now at the deleted item's position. The identity check says Explorer's double focus once and reads a focus after a key or with another reading.
 
-## Dickson's decisions
+## Further decisions
 
 All dated 2026-11-18 unless marked.
 

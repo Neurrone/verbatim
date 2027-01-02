@@ -4,7 +4,7 @@ What an extension is, what it may do, and how Core and the extension hosts run i
 
 Some choices here are recommendations that wait for Dickson. Each is marked "open", and "Waiting for Dickson" in [the roadmap](../roadmap/extension-host.md) has them all.
 
-- **Most corrections are data.** A rule says "for a control like this, do that". Verbatim applies it itself and no extension code runs. Corrections of applications and of UI frameworks are extensions, not Core code (Dickson, 2026-12-24).
+- **Most corrections are data.** A rule says "for a control like this, do that". Verbatim applies it itself and no extension code runs. Corrections of applications and of UI frameworks are extensions, not Core code.
 - **Code runs only where a rule cannot say it.** It is a sandboxed WebAssembly (Wasm) component in a separate process, and Core judges everything it asks for.
 - **The API starts small and grows by adding functions,** never by changing a type an extension already uses. It is a public contract.
 
@@ -17,7 +17,7 @@ Some choices here are recommendations that wait for Dickson. Each is marked "ope
 - **Host:** the contained process that runs guests. An **instance** is one running copy of a module.
 - **Reader:** the listener, which hears events, or an outpost, which reads one application.
 - **Crossing:** a message to another process and its answer. Between Core and a host it takes about a tenth of a millisecond (measured; "Cost").
-- **Common reads:** what Core asks about every focus, ancestor and caret, whatever the application. Dickson approved the list on 2026-12-24. The code lists it: `FocusRead` and `EnteredRead` (`crates/deterministic/verbatim-core/src/features/reads.rs`), and `UIA_CACHED` for what comes with an event (`crates/deterministic/verbatim-protocol/src/peer/tell/event_kinds.rs`). An author is not promised what is on it, so a fact can move to a later request (Dickson, 2026-12-25).
+- **Common reads:** what Core asks about every focus, ancestor and caret, whatever the application. The list is approved. The code lists it: `FocusRead` and `EnteredRead` (`crates/deterministic/verbatim-core/src/features/reads.rs`), and `UIA_CACHED` for what comes with an event (`crates/deterministic/verbatim-protocol/src/peer/tell/event_kinds.rs`). An author is not promised what is on it, so a fact can move to a later request.
 - **Any-application module**: one whose rules match a framework or control class in every program.
 - **Refuse:** the event never happened. For a focus, it never becomes the focus.
 - **Silent:** the focus moves, but Verbatim leaves out the control's own announcement, in speech and braille or in speech alone.
@@ -54,7 +54,7 @@ One mechanism serves them all: the same package, host, containment, breaker and 
 
 - **Application module:** corrects how its applications are read and adds commands while the focus is in them. One instance per process. NVDA's `AppModule`.
 - **Global module:** commands that work everywhere. One instance. NVDA's `GlobalPlugin`.
-- **Synthesizer:** receives speech and returns audio and marks. Either a Wasm component or a native DLL behind `verbatim_synth_v1` (Dickson, 2026-12-25: both are supported), called by the speech reducer, one instance per voice in use. eSpeak NG and OneCore are built-ins, each in a host of its own.
+- **Synthesizer:** receives speech and returns audio and marks. Either a Wasm component or a native DLL behind `verbatim_synth_v1` (both are supported), called by the speech reducer, one instance per voice in use. eSpeak NG and OneCore are built-ins, each in a host of its own.
 - **Speech-text stage:** changes each utterance's text before the synthesizer ("The speech-text stage" below).
 - **Recogniser:** takes an image Verbatim captured and returns text, word boxes or a description. Called by Core, from the OCR phase.
 - **Braille driver:** drives a display through devices Core opens for it, one instance per display, from the braille phase. The display's keys arrive as items of a standing request Core keeps open on its host.
@@ -86,7 +86,7 @@ Seven functions (open, with the shape), each one request. None holds several rea
 
 Two more, with the rest for built-ins, ask no application. One gives the time or the date as text in the user's own format; the other gives the battery's charge and the time left. The first is for Speak time and date, the second for Battery status. An extension learns the battery's state and how the user's region writes dates, and nothing else. The list separator and the measurement system are added when Outlook's and LibreOffice's modules need them.
 
-**What a read returns:** the control with Verbatim's corrections, or raw on request (Dickson, 2026-12-24), and never another extension's corrections. Built-in rules are Verbatim's. Whether the module's own rules count too is open; recommended: yes.
+**What a read returns:** the control with Verbatim's corrections, or raw on request, and never another extension's corrections. Built-in rules are Verbatim's. Whether the module's own rules count too is open; recommended: yes.
 
 A global module reads only what `reads` names: applications, or the words `focus` and `foreground` for those two controls and their ancestors in any program. ADR 0003 does not yet allow the two words; that change is open.
 
@@ -102,7 +102,7 @@ A global module reads only what `reads` names: applications, or the words `focus
 
 A module is called for nothing it did not register.
 
-**Code is the way out when a rule cannot do a job,** so what it asks for is not limited: any number of events and controls, and any path, none of them listed beforehand (Dickson, 2026-12-25). It is not called for these:
+**Code is the way out when a rule cannot do a job,** so what it asks for is not limited: any number of events and controls, and any path, none of them listed beforehand. It is not called for these:
 
 - *Terminal and console output.* One command can print thousands of lines, more than a call for each could keep up with, and Core reads the terminal's text, not its events.
 - *Typed characters,* which are the hot path and would show an extension all that is typed. They are planned with Office's second set.
@@ -140,7 +140,7 @@ Only application modules have `on-event` and `on-node` at first. NVDA's global p
 
 A `state-change` also brings the states gained and lost since Core last announced the control. A registration's `match` names only what a rule may name as the event arrives, so matching makes no call.
 
-**`caret-moved`: told after Verbatim has done its own work for the move, with nothing waiting for the module** (Dickson, 2026-12-25). It arrives with its first user, Eclipse's module, which closes its suggestions by it (`eclipse.py` 36).
+**`caret-moved`: told after Verbatim has done its own work for the move, with nothing waiting for the module**. It arrives with its first user, Eclipse's module, which closes its suggestions by it (`eclipse.py` 36).
 
 - *Who has it:* application modules only, in their own applications. Never on a secure screen, and as for every hook, not while Windows is locked.
 - *What it says:* that the caret moved, and in which control. The module reads the text itself.
@@ -162,13 +162,13 @@ For every property a rule or hook changed, the focus report names the module and
 
 ### Effects
 
-- `message(text)`: speech and braille (Dickson, 2026-12-24), with `.speech_only()`, `.braille_only()`, or a separate braille text.
+- `message(text)`: speech and braille, with `.speech_only()`, `.braille_only()`, or a separate braille text.
 - `announce(node)`: as Verbatim announces a focus, in the user's theme.
 - `spell`, `cancel-speech`, `tone`, `browseable-message`, `show-list`, `copy-text`, `log`.
 - `click`: built-ins only at first. The tray lists are its one user, and a click from an event could reach a program running as administrator.
 - **Asking Windows again which control has the focus,** with the rest for built-ins: a request with no answer. Core reads the focused control itself and judges it as a focus that has just arrived. The extension is told nothing, not even which control it was. The one cost is a read of the focus, only when asked, and a repeated focus meets Core's repeat test. First user: clipboard history, where the control you came back to is otherwise not said, since the module cannot name a control of another program. NVDA also looks there for any event still waiting; the design tells of a waiting focus, or of one of the same kind, and that is tried first.
 
-Core refuses any effect or read outside the extension's imports, which it lists at load. Core, not the outpost, enforces a read's reach (Dickson, 2026-12-25), since it alone knows the pending focus, the keys and whether Windows is locked. A hostile DLL shares its host's pipe, so the host's word is not enough. Speech is judged at its turn by Verbatim's own rules: a command's is dropped once another key is pressed, and speech for an application not in front waits and never interrupts. `copy-text`, `show-list` and `browseable-message` are taken only from a command, or while the module's application is in front. `cancel-speech` and `tone` act only while the module's application is in front, or during its command until another key is pressed.
+Core refuses any effect or read outside the extension's imports, which it lists at load. Core, not the outpost, enforces a read's reach, since it alone knows the pending focus, the keys and whether Windows is locked. A hostile DLL shares its host's pipe, so the host's word is not enough. Speech is judged at its turn by Verbatim's own rules: a command's is dropped once another key is pressed, and speech for an application not in front waits and never interrupts. `copy-text`, `show-list` and `browseable-message` are taken only from a command, or while the module's application is in front. `cancel-speech` and `tone` act only while the module's application is in front, or during its command until another key is pressed.
 
 An effect that needs work after the hook asks for it is owned by the call, and the call's end waits for it, so no effect outlives its call and a cancelled call withdraws it:
 
@@ -182,7 +182,7 @@ An effect that needs work after the hook asks for it is owned by the call, and t
 
 Declared in `module.toml` with gestures, a number of presses and a description. `pass-through = true` also sends the key to the application. An application module's commands work while the focus is in it. Two keys have no name yet, and adding them breaks no file: a command that also speaks in on-demand mode, and one that works from inside the control it belongs to (step 6 of the order).
 
-**Order** (Dickson, 2026-12-24), following `_yieldObjectsForFindScript` in NVDA's `scriptHandler.py`:
+**Order**, following `_yieldObjectsForFindScript` in NVDA's `scriptHandler.py`:
 
 1. installed global modules (NVDA's global plugins);
 2. the application's module, installed before built-in;
@@ -222,7 +222,7 @@ An extension's texts are Fluent files under `locale/<language>/`, with English a
 - **Tables:** a cell's place and the table's size are properties. Moving by cell is Core's.
 - **Web documents:** what rules do to the text of a document is in [the rules](extension-rules.md), "Rules in documents". The browse phase adds `browse-mode = "off"` and a kind of item to search for, given as a matcher.
 - **A package** is a zip made by hand: `manifest.toml` with `id`, `name`, `description`, `author`, `version`, `api` and `modules`; a `locale/` folder; and a folder for each module holding its `module.toml` and component. An unknown key is refused by name.
-- **A built-in** is one folder for each module, `extensions/builtin/<module>/` beside the program, with its `module.toml` and its own `locale/` folder. It has no `manifest.toml` (Dickson, 2026-12-28): it ships with Verbatim and has no version of its own. A manifest would save no code, since the developer folder's modules have none either.
+- **A built-in** is one folder for each module, `extensions/builtin/<module>/` beside the program, with its `module.toml` and its own `locale/` folder. It has no `manifest.toml`: it ships with Verbatim and has no version of its own. A manifest would save no code, since the developer folder's modules have none either.
 - **Packages of data** (open; recommended): an extension may have no modules, only folders of speech dictionaries, symbol dictionaries or braille tables. Each works from the phase that reads that kind of file.
 - **Braille display drivers** and synthesizers are extensions of their own kinds, with the same package, host and consent but their own interfaces. A driver's comes with the braille phase and is not designed here.
 
@@ -367,7 +367,7 @@ A hook that holds an event goes ahead of a waiting command of the same module, a
 
 It stays until its extension is turned off or Verbatim ends.
 
-Staying (Dickson, 2026-12-25) serves the first focus of an application that has only just started. It costs about 2.3 MB for each host left running (measured, with one instance), and is looked at again with the first installed extensions.
+Staying serves the first focus of an application that has only just started. It costs about 2.3 MB for each host left running (measured, with one instance), and is looked at again with the first installed extensions.
 
 ### What each disturbance does
 
@@ -400,8 +400,8 @@ Staying (Dickson, 2026-12-25) serves the first focus of an application that has 
 ## Loading
 
 - **One loader for a module's folder,** whoever's it is. The built-in and developer folders are searched for modules; an installed extension's manifest is checked first and names them.
-- **The built-in folder is beside the program,** installed, portable or in development, as `sounds` is, and Core reads it as it starts. So a changed rule needs no build (Dickson, 2026-12-28).
-- **A reload is asked for by the control protocol,** for one module or all (Dickson, 2026-12-28), and the answer gives what was loaded or every refusal. The messages, in version 11 (Dickson, 2026-12-29):
+- **The built-in folder is beside the program,** installed, portable or in development, as `sounds` is, and Core reads it as it starts. So a changed rule needs no build.
+- **A reload is asked for by the control protocol,** for one module or all, and the answer gives what was loaded or every refusal. The messages, in version 11:
 
   ```rust
   Request::ReloadRules { of: ReloadOf }
@@ -423,7 +423,7 @@ Staying (Dickson, 2026-12-25) serves the first focus of an application that has 
 - **At most one installed extension claims an application,** above the built-in, and no two modules of one extension claim the same one; a second is refused at install. So installed extensions need no order among themselves there. While the developer folder has a module for an application, it takes the installed one's place, as NVDA's scratchpad does.
 - **Which application a process is** is decided by one function, `app_name` in `verbatim_window_facts::answers`. Both reads of a program call it: `program`, by which the listener, the outposts and Core's shell read the program of a window, and `held_exe`, by which an outpost names the program it takes hold of as Core assigns it. The name goes with each window that a message names, and Core keeps no record of names (Claude, 2026-12-29). Both reads will see through a console to its client, `wwahost.exe` to the application it hosts, and `msedgewebview2.exe` to its parent.
 - **The developer folder** is watched, and a change is checked whole before it replaces what runs.
-- **What is spoken:** "Loaded" and the module's name in the developer folder; "Reloaded" and the module's name, or "Reload of" the module "failed" with the reason's first line, for any reload, one asked for by the control protocol included (Dickson, 2026-12-29); and "Built-in module" its name "failed to load", or "Built-in modules failed to load" where their folder cannot be read, both owed to the first focus, which would cut off what was said before it. A reload of all names only the modules that changed or failed, and says "Reloaded" alone if none did. Where the folder cannot be read, "Reload failed" and the reason are said, and the request is answered with the error frame. That frame also answers a request made while another reload is under way, and one for a name that can be no module's, and nothing is said of those two.
+- **What is spoken:** "Loaded" and the module's name in the developer folder; "Reloaded" and the module's name, or "Reload of" the module "failed" with the reason's first line, for any reload, one asked for by the control protocol included; and "Built-in module" its name "failed to load", or "Built-in modules failed to load" where their folder cannot be read, both owed to the first focus, which would cut off what was said before it. A reload of all names only the modules that changed or failed, and says "Reloaded" alone if none did. Where the folder cannot be read, "Reload failed" and the reason are said, and the request is answered with the error frame. That frame also answers a request made while another reload is under way, and one for a name that can be no module's, and nothing is said of those two.
 
 ## Trust, and what is refused
 
@@ -433,7 +433,7 @@ What an installed extension may do is open; this is the recommendation. The goal
 
 - It runs in its own AppContainer with a memory cap and a processor cap. It can write only its own data folder.
 - What it can do comes from the functions its component imports, never from what it claims. The install dialog is built from that.
-- **Its rules and hooks never apply to Verbatim's own windows and menu,** whatever they name (Dickson, 2026-12-24). So the Extensions dialog always speaks. Core checks this for every module that is not built in, as it judges a rule or offers a hook, by whether Verbatim itself made the window. A window or menu made for an extension, once extensions can make them, is not covered, so extensions can correct those; each such window therefore carries which extension it was made for.
+- **Its rules and hooks never apply to Verbatim's own windows and menu,** whatever they name. So the Extensions dialog always speaks. Core checks this for every module that is not built in, as it judges a rule or offers a hook, by whether Verbatim itself made the window. A window or menu made for an extension, once extensions can make them, is not covered, so extensions can correct those; each such window therefore carries which extension it was made for.
 - An application module reads its own applications. A global module reads what its manifest names. Core refuses the rest before anything is sent, and accepts only handles it gave that instance.
 - The dialog warns: "Sees what you type" for a command on a plain character key; "Changes how Verbatim reads every application" for any-application rules, which are data: the readers apply those about a window, and Core the rest; and that a DLL runs outside the Wasm sandbox, though the container still holds it.
 - **An update asks again** if it would add anything to what the install dialog showed: an import, an application, any-application rules, a DLL, or a command on a plain key. Until the user agrees, the old version stays.
@@ -486,18 +486,18 @@ For translation, language detection and rewriting; NVDA's `filter_speechSequence
 - It takes each utterance's text and language tags and returns new ones. Its registration names the kinds of utterance it takes, so a translator can leave typed characters alone.
 - The utterances it takes keep their order among themselves. Others pass by, so a toast can be spoken before an earlier utterance still being translated. NVDA keeps the order only by blocking all speech.
 - Whatever cuts an utterance cancels its call. So typing interrupts a slow translation as it interrupts speech.
-- Never sent through a stage: Verbatim's messages about extensions, and a stage's own failure message. Stages do apply to Verbatim's own dialogs, menus and settings (Dickson, 2026-11-06); leaving those out too, so that the speech needed to turn a stage off never depends on it, is recommended and waits for Dickson ([the extension host phase](../roadmap/extension-host.md), "Waiting for Dickson").
+- Never sent through a stage: Verbatim's messages about extensions, and a stage's own failure message. Stages do apply to Verbatim's own dialogs, menus and settings; leaving those out too, so that the speech needed to turn a stage off never depends on it, is recommended and waits for Dickson ([the extension host phase](../roadmap/extension-host.md), "Waiting for Dickson").
 - The original text is never spoken in place of a failed answer; the stage declares what is said instead, such as "Translation failed".
 - What gives speech back from a stage that never answers is not settled, and comes with the stage's own design.
 
 ## Recording and replay
 
-Rules and guests run again in a replay, and DLL calls are recorded like calls to Windows (Dickson, 2026-12-24).
+Rules and guests run again in a replay, and DLL calls are recorded like calls to Windows.
 
 - A replay takes only what came from outside: each import's answer, clock, random numbers, files, network, and each DLL call with its answer.
 - **A recording that no built-in hook matches still replays** after the host is built. One holding a hook's trigger, such as a File Explorer tab switch, is recorded again when that built-in lands.
-- **Moving a correction into a rule** leaves the calls the same, but a recording made before it holds no rule file, so it is made again and its speech compared with the old one's (Dickson, 2026-12-29). Core judges the two that need the parent's automation id, the task switcher's items and search suggestions, by the focus ancestry, so a rule for them changes no call. `LoopingSelector`'s value, which the reader works out, is in no recording.
-- **A replay runs the module files its recording holds,** built-in ones too, so it is exact and an edited rule breaks no recording (Dickson, 2026-12-29). To try a changed rule on an old run, the rule is edited in a copy of the recording's database. For a window rule or an early refusal, each message that carries it, to the listener and to the outposts, is edited to match, or the replay fails on it; any other rule is in no message. A rule that needs a read or a message the run did not make needs a new recording.
+- **Moving a correction into a rule** leaves the calls the same, but a recording made before it holds no rule file, so it is made again and its speech compared with the old one's. Core judges the two that need the parent's automation id, the task switcher's items and search suggestions, by the focus ancestry, so a rule for them changes no call. `LoopingSelector`'s value, which the reader works out, is in no recording.
+- **A replay runs the module files its recording holds,** built-in ones too, so it is exact and an edited rule breaks no recording. To try a changed rule on an old run, the rule is edited in a copy of the recording's database. For a window rule or an early refusal, each message that carries it, to the listener and to the outposts, is edited to match, or the replay fails on it; any other rule is in no message. A rule that needs a read or a message the run did not make needs a new recording.
 - **The rules' generations** add messages at the start and a number to every event told, so the recordings are made again for them, in the one round that ends [the phase](../roadmap/rules-only-extensions.md).
 - With no extension loaded, Verbatim makes no call and sends no message it would not make otherwise.
 - A read the recording does not hold is a miss, never invented. A guest stopped at a limit ends at its last import, and a reload is a recorded event.
@@ -535,7 +535,7 @@ The budget is 10 ms from event to speech queued. [Measured](../../experiments/wh
 
 ## Extensions off, or failing repeatedly
 
-**Built-ins are always on, rules and code** (Dickson, 2026-12-24), on secure screens too. This matches NVDA: `--disable-addons` skips installed add-ons and the developer's scratchpad folder (`addonHandler/packaging.py` 43), and every application module that ships with NVDA still loads. So "extensions off", which the user can ask for, means installed extensions and the developer folder only.
+**Built-ins are always on, rules and code**, on secure screens too. This matches NVDA: `--disable-addons` skips installed add-ons and the developer's scratchpad folder (`addonHandler/packaging.py` 43), and every application module that ships with NVDA still loads. So "extensions off", which the user can ask for, means installed extensions and the developer folder only.
 
 - **An installed extension fails three times in a minute:** it is turned off for the session, spoken with its name.
 - **One built-in's code fails three times in a minute:** that module's code alone is turned off for the session, spoken once. Its rules and every other built-in stay on. A failure is a crash, a limit passed, a stuck DLL, or the host ending while its call was running. *Cost:* that application loses the corrections that need code until Verbatim restarts, and if the host ends with two built-ins' calls running, an innocent one may be counted. *The other choice* is never to turn one off, as NVDA does, which logs each error and goes on. In NVDA an error is instant; here a guest that spins would delay each of its events by the whole processor limit, for the rest of the session.
@@ -557,7 +557,7 @@ Sizes are estimated product lines.
    - *The loader says what each rule costs, and what its text does not show.* For each rule it logs, at debug, who judges it, when, of which events, and what its match names; and for a `refuse` with a `not`, that it also refuses when what stands in the `not` cannot be read, as of a control that is closing, since what cannot be read passes no test. That is no warning, because such a rule can be right as it stands (Claude, 2026-12-30). The moment shows a `refuse` that one more fact has moved from before Core is told of an event, where it costs nothing, to a later one, with a read for every event of a flood. Which reads a rule adds is not known at load: the matcher asks for a dearer fact only once the cheaper ones leave the rule possible. Its message for an unknown fact named `id` or `backend` says that the line must stand above the match.
    - *`value-from-selection` takes a second request only where a rule gives it.* A combo box with no value pattern, and a list whose class names a `LoopingSelector`, have their selected item's name read as their value, by the read of the control (`crates/deterministic/verbatim-reading/src/facts/value.rs`). For any other control Core asks the first selected item's name after a rule has given it the behaviour, together with any relatives: Core holds the rules, and a reader that always asked would call the application for every list. The price is 1 to 1.5 ms by an old figure, on these controls only. The reader's `ValueFromSelection` flag, which says that a control is one of the first two, goes; the plain `HasValuePattern` stays.
    - *`value-after-list-selection` takes no request when the box is focused,* since its value is read as usual. When a list item's selection arrives from the box's process with window class `ComboLBox`, and the box is the focus, Core makes one request: which window is the box's own list, and the box's value now. It speaks the value only if that window is the event's. The reader keeps the mechanism (`GetComboBoxInfo`) and loses the test for Windows Forms, which becomes the rule. The rule's own `supports = "selection"` is asked for only when its other facts match.
-   - *Rows of siblings by a remote program.* From two or three steps a program is quicker than calls ([when a program is worth it](../../experiments/when-a-program-is-worth-it/readme.md)), but it can [end early at a child window](../../experiments/a-program-ends-its-walk-at-another-threads-child-window/readme.md) with no error, so children would go missing. Two rules make its walk whole: at every end the program meets, one call asks for the next again, and a program goes on from what that finds; and the first step down from a window that a program is given is a call. A row that stops at the number wanted meets no such end, and gains most. A dialog's text stays with calls: every container in it has an end to ask about, so it gains nothing. Built in the phase [UI Automation performance](../roadmap/uia-performance.md); until then rows are read by calls (Dickson, 2026-12-30).
+   - *Rows of siblings by a remote program.* From two or three steps a program is quicker than calls ([when a program is worth it](../../experiments/when-a-program-is-worth-it/readme.md)), but it can [end early at a child window](../../experiments/a-program-ends-its-walk-at-another-threads-child-window/readme.md) with no error, so children would go missing. Two rules make its walk whole: at every end the program meets, one call asks for the next again, and a program goes on from what that finds; and the first step down from a window that a program is given is a call. A row that stops at the number wanted meets no such end, and gains most. A dialog's text stays with calls: every container in it has an end to ask about, so it gains nothing. Built in the phase [UI Automation performance](../roadmap/uia-performance.md); until then rows are read by calls.
 3. **Extension host, first proof.** Report title, then Explorer's tab switch, about 5,000 lines before the first word. *Of `module.toml`:* `component`, `reads`, `[[commands]]`, `[[hooks]]`, and the `locale/` folder. From here `refuse` can stop a hook that NVDA would still call: record it in the parity ledger with the first hook, and say it in the guide.
 4. **Extension host, the rest for built-ins,** about 4,000: `on-node`, status bar, lists, the reload of code, the watched folders and the reload key, and the read `clipboard-text`, for Report clipboard text; the time, the date and the battery in the user's format; and asking Windows again which control has the focus. *Of `module.toml`:* `pass-through`, `[[settings]]`, `reads-settings`, `typing-echo`.
 5. **Extension host, for authors,** about 3,500: loading installed files from disk, compiling at install, starting their hosts early, `manifest.toml` and packages, install and Extensions dialogs, settings pages, the published SDK and guide. No new part of `module.toml`. Nothing before it needs it, so it could follow browse mode without rework.

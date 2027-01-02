@@ -2,7 +2,7 @@
 
 ## Status
 
-Decided on 2026-12-03 by Dickson, and the process layout on 2026-12-07. Each decision is his unless it is marked "(Claude, <date>)", and a decision made on another day keeps its own date.
+Decided on 2026-12-03, and the process layout on 2026-12-07. Claude's decisions are marked "(Claude, <date>)", and a decision made on another day keeps its own date.
 
 This record keeps why Verbatim is rewritten and how: the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions, and the limits accepted. How the parts work today is in the [design pages](../../explanation/design/readme.md) and the crates' own documentation. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: what Core's inbox applied at once is taken at once and applied in turn ("Input handled out of turn"), and a window's destruction is not passed on to the outpost ("How Core asks the readers"). It replaces [ADR 0004](0004-focus-validity.md)'s rejection of NVDA's pump. [ADR 0008](0008-verification-without-recordings-of-nvda.md) replaces the parts of "Verification" that recorded NVDA. Every other decision of ADRs 0001 to 0006 stands until a later record replaces it.
 
@@ -16,14 +16,14 @@ The defects kept coming from the same few causes:
 
 Each fix added state that the next sequence broke. Development was slow too: a behaviour that crossed a process boundary cost several times NVDA's lines for it, and most of NVDA was still ahead.
 
-- Simplify the code in place, as [the simplification review](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/simplification-review/REPORT.md) recommended. Dickson first ruled for it, then rejected it: by the review's own assessment it makes the code more honest but does not make the next behaviour cheap. Its warning, that another re-architecture would leave the remains of the old design, is met by deleting the old crates.
+- Simplify the code in place, as [the simplification review](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/simplification-review/REPORT.md) recommended. It was first chosen, then rejected: by the review's own assessment it makes the code more honest but does not make the next behaviour cheap. Its warning, that another re-architecture would leave the remains of the old design, is met by deleting the old crates.
 - Rewrite, keeping the process split and porting each area against NVDA. Taken. No gate stops it; a gate decides only how far its verification is trusted or grown.
 
 ## The goals
 
 - Correctness against NVDA, and development speed. Both are critical.
 - Readable feature code: it reads as plainly as NVDA's Python, so that a behaviour can be checked against NVDA's source line by line.
-- Size: a feature is judged by what it adds, in every crate, to the code that exists: about two times NVDA's own code for the same behaviour (Dickson, 2026-12-26). What it adds for later features of its kind to use too, such as the first change of a property bringing the type and the lists of all such changes, is shared code, counted apart and reported beside the ratio, as is code that does something NVDA does not, such as a remote program written for speed. There is no file-count target, because a fair count depends on the behaviour's scope. A new message type for a feature is acceptable when it is cheap, since it buys compiler checks.
+- Size: a feature is judged by what it adds, in every crate, to the code that exists: about two times NVDA's own code for the same behaviour (2026-12-26). What it adds for later features of its kind to use too, such as the first change of a property bringing the type and the lists of all such changes, is shared code, counted apart and reported beside the ratio, as is code that does something NVDA does not, such as a remote program written for speed. There is no file-count target, because a fair count depends on the behaviour's scope. A new message type for a feature is acceptable when it is cheap, since it buys compiler checks.
 - One way per pattern: where two mechanisms could express a pattern, one is removed, or a rule says which one applies.
 - Extensions: built-in and third-party ones are written against the same model, tested against real NVDA add-ons.
 - Least verification: as few test lines and as little time as possible, without losing coverage.
@@ -42,7 +42,7 @@ The roadmap's outstanding milestones became phases of the rewrite.
 
 The readers stay in processes of their own, under the constraints of [ADR 0002](0002-no-screen-reader-per-outpost.md) and ADR 0003: a UI Automation call cannot be cancelled, so only a process's exit reclaims a stuck thread; an element cannot leave the process that received its event; and the desktop-wide focus registration stalls with hung windows, so only the listener holds it.
 
-- The readers as threads in Core, or one process for all of them. Rejected (Dickson, 2026-11-02): all of a process's UI Automation events pass through one worker thread, so one hung window named in a focus event, or one application's flood of about 10,000 events a second, stops the events of every application, and a crash inside UI Automation ends the whole process ([Faults in UI Automation](../uia-bugs.md)). A process per application costs about 2 MB and 3 wake-ups an event for each.
+- The readers as threads in Core, or one process for all of them. Rejected (2026-11-02): all of a process's UI Automation events pass through one worker thread, so one hung window named in a focus event, or one application's flood of about 10,000 events a second, stops the events of every application, and a crash inside UI Automation ends the whole process ([Faults in UI Automation](../uia-bugs.md)). A process per application costs about 2 MB and 3 wake-ups an event for each.
 - A supervisor process that launches, contains and ends every child, and a speech and audio process of its own, beside Core. Rejected. A child's state had two holders, Core and the supervisor, and every start crossed between them. Every utterance and speech mark crossed a pipe, and the end of the speech process restarted Core anyway.
 - Core's process launches, holds and ends its children, and speech runs in it. Taken:
   - The processes are the guardian, Core, the listener, one outpost per application, and the hosts of synthesizers and, once built, of other extensions. While a run is recorded there is also the recording process, `verbatim-recorder.exe`, which the guardian starts, so that it outlives Core ([Recording and replay](../../explanation/design/recording.md)).
@@ -147,10 +147,10 @@ The protocol's edges each keep one mechanism:
 These rulings stand ([the extension system](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md), "Goals, and where the line lies"):
 
 - Anything an NVDA add-on could implement through Verbatim's extension API is an extension.
-- A correction for one application, or for a UI framework's bug (.NET, WPF and the like), is an extension and not hard-coded in Core, wherever NVDA keeps it (Dickson, 2026-12-24). Reading a kind of control through Windows calls, such as Scintilla, may stay in Verbatim. The question to ask: if the application or framework were fixed, would this code go?
-- Built-in extensions are always on, as NVDA's own application modules are with `--disable-addons`; turning extensions off means the installed ones (Dickson, 2026-12-24).
-- An extension refuses a focus by a rule that Core judges before the commit, not by code (Dickson, 2026-12-24). Code there would hold that focus, and the speech of the next key, for a call to another process.
-- The exception is a built-in rule that names only what the event itself carries: the listener may judge it as the event is heard, before any call into the application (Dickson, 2026-12-24). A program such as Excel, which some events can freeze when it is asked about them, is then never asked. An installed extension's refusals are all judged in Core, so Core sees and can report every one.
+- A correction for one application, or for a UI framework's bug (.NET, WPF and the like), is an extension and not hard-coded in Core, wherever NVDA keeps it (2026-12-24). Reading a kind of control through Windows calls, such as Scintilla, may stay in Verbatim. The question to ask: if the application or framework were fixed, would this code go?
+- Built-in extensions are always on, as NVDA's own application modules are with `--disable-addons`; turning extensions off means the installed ones (2026-12-24).
+- An extension refuses a focus by a rule that Core judges before the commit, not by code (2026-12-24). Code there would hold that focus, and the speech of the next key, for a call to another process.
+- The exception is a built-in rule that names only what the event itself carries: the listener may judge it as the event is heard, before any call into the application (2026-12-24). A program such as Excel, which some events can freeze when it is asked about them, is then never asked. An installed extension's refusals are all judged in Core, so Core sees and can report every one.
 - What add-ons build on stays in Core.
 - Anything on the hot path stays in Core, since every hook is a crossing to a host and back, and each read it makes is two more.
 
@@ -178,8 +178,8 @@ How it works is in [Speech](../../explanation/design/speech.md) and [The audio d
 - Its inputs by the inbox Core uses, whose wake drains a whole channel. Rejected: something Core says could be taken ahead of a key's cut posted before it. One queue in which each packet is the item gives every poster one order. Taken.
 - The reducer knowing the configuration profiles and choosing the synthesizer. Rejected: a profile's values would have two owners. Core merges the profiles and sends the synthesizers to try, in order, each with its final settings. Taken.
 - A lane to the audio thread that answers the reducer, or makes it wait for room. Rejected: a stuck device would hold up a key's cut, and a replay would need the answers. The lane never waits, and what the audio thread did comes back as events. Taken.
-- Another audio device chosen by way of the speech reducer. Rejected: it is more machinery for what the audio thread can do alone. Core hands the choice to the audio thread directly. Taken (Dickson, 2026-12-28).
-- Speech going on on the chosen device from where it was heard, the new stream opened beside the old one. Rejected: a device is chosen so rarely that the loss of what plays does not matter, and each state of the old stream had to be carried over. The audio thread cuts speech and starts afresh on the new device. Taken (Dickson, 2026-12-28).
+- Another audio device chosen by way of the speech reducer. Rejected: it is more machinery for what the audio thread can do alone. Core hands the choice to the audio thread directly. Taken (2026-12-28).
+- Speech going on on the chosen device from where it was heard, the new stream opened beside the old one. Rejected: a device is chosen so rarely that the loss of what plays does not matter, and each state of the old stream had to be carried over. The audio thread cuts speech and starts afresh on the new device. Taken (2026-12-28).
 - Giving the synthesizer a long text whole, as NVDA does. Rejected: the first words would wait for all of it. A text over 1,000 characters goes in pieces, at the cost of a sentence's end heard where no better cut exists (2026-12-24).
 - Taking back everything handed on whenever some of it is stale. Rejected: a valid utterance playing in front would be cut and said again. A range is dropped behind it instead (Claude, 2026-12-23).
 - Going over to the configured synthesizer once it has started late. Rejected: the voice would change by itself. The one that started speaks, and Core says so.
@@ -195,7 +195,7 @@ How it works is in [Speech](../../explanation/design/speech.md) and [The audio d
 - A mix. Taken:
   - Crates stay split by process and tier, and the readers by accessibility API.
   - Core is three folders, `features/` (what users hear and do), `control_behaviours/` (what kind a control is, and what differs for it: NVDA's `NVDAObjects/`) and `machinery/` (what both stand on) (2027-01-01), and built-in extensions live in `extensions/builtin/<module>/`. [Where NVDA's code goes](https://github.com/Neurrone/verbatim/blob/main/docs/porting/map.md) lays them out.
-  - `machinery/` has seven folders that say what they hold: `jobs/`, `reducer/`, `requests/`, `processes/`, `settings_apps_and_rules/`, `focus/` and `commands_and_events/`. What a job holds, the control and text it asks about, and Core's saved form stand beside them. They are folders and not layers: the compiler checks no order among them. A part becomes a crate when it has one job, hides its insides and is not a few lines; how many files the change touches does not count (Dickson, 2027-01-01). By that test the work queue becomes `verbatim-jobs`, and the rest of Core stays one crate.
+  - `machinery/` has seven folders that say what they hold: `jobs/`, `reducer/`, `requests/`, `processes/`, `settings_apps_and_rules/`, `focus/` and `commands_and_events/`. What a job holds, the control and text it asks about, and Core's saved form stand beside them. They are folders and not layers: the compiler checks no order among them. A part becomes a crate when it has one job, hides its insides and is not a few lines; how many files the change touches does not count (2027-01-01). By that test the work queue becomes `verbatim-jobs`, and the rest of Core stays one crate.
   - Each feature or module folder holds its code, record, phrases, tests, scenarios, recordings and snapshot, and the scenario runner finds scenarios by walking folders.
   - One central `features.rs`, plain hand-written Rust, declares the enums that features extend, at 2 to 4 lines per feature. Registration spread over modules was rejected because it gives unordered, open lists, which suit neither closed enums nor a deterministic replay. Trait objects were rejected because they lose the exhaustive matches that dumps, replay and merging rely on. A procedural macro was rejected because it would save only those lines, and hides the enums from search and error messages.
   - Terminal reading moves from `verbatim-text` into Core's `features/terminal/`, so the terminal has one home. Not built yet.
@@ -232,25 +232,25 @@ Scenarios:
 
 - One file drives NVDA's live run and Verbatim's, as separate runs, since only one screen reader runs at a time.
 - An application counts as supported only once it has live end-to-end scenarios, but for Edge and WebView2 hosts, which have matrix tests alone ([the testing standard](../testing.md#web-pages)).
-- Every scenario is replayed on every push and run live on Dickson's machine (Dickson, 2026-12-23). Recordings and scenarios are kept short to keep that affordable.
+- Every scenario is replayed on every push and run live on Dickson's machine (2026-12-23). Recordings and scenarios are kept short to keep that affordable.
 - The mixer and WASAPI are tested on this machine with loopback capture, and there is one local audible scenario family.
 
 ## Limits
 
 Not measured yet: what a read by an extension costs in the program being read, which is most of what a hook takes ([the crossing's cost](https://github.com/Neurrone/verbatim/blob/main/experiments/what-calling-an-extension-costs/readme.md) is a small part of the 10 ms budget); and the build time of the feature-folder layout.
 
-The rewrite is ready for daily use when it meets the roadmap's milestone, full web with every feature of the old product restored (Dickson, 2026-12-27).
+The rewrite is ready for daily use when it meets the roadmap's milestone, full web with every feature of the old product restored (2026-12-27).
 
 Still open:
 
-- The outcome-rule form, general predicates tied to rulings with per-step entries only for one-off cases: open by Dickson's choice (2026-11-28), and revisited with worked examples.
+- The outcome-rule form, general predicates tied to rulings with per-step entries only for one-off cases: left open (2026-11-28), and revisited with worked examples.
 - For the extensions phase, listed in [its file](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md) under "Waiting for Dickson": how a holding call's entry takes the reads it wants, guest handles that last one call, vision provider modules and speech observers.
 
 Accepted:
 
 - A focus that arrives during the reads after the caret has moved ends them, where NVDA says the line first, since it checks for a pending focus only before those reads (`NVDAObjects/behaviors.py` 254 to 257).
 - A job can lose an object it has just read, and say nothing, if a newer request for another window of that program gets stuck before the job's next question.
-- Blocking work of Core's own that has started, such as a clipboard call whose owner hangs, holds the queue until it completes or the user leaves the focus's window; with no focus, until `HANDLING_DEADLINE`. NVDA's synchronous copy freezes it in the same way (Claude, 2026-12-04). Each piece that another program can hold runs on a short-lived thread of Core's shell (Dickson, 2026-12-29), so that a program that never answers does not hold Core's thread, and Core goes on once the user leaves; a second use of the clipboard meanwhile fails at once. Once a check, made each half second, has seen that the user left, the job says nothing more of it; an answer that comes before that is still said.
+- Blocking work of Core's own that has started, such as a clipboard call whose owner hangs, holds the queue until it completes or the user leaves the focus's window; with no focus, until `HANDLING_DEADLINE`. NVDA's synchronous copy freezes it in the same way (Claude, 2026-12-04). Each piece that another program can hold runs on a short-lived thread of Core's shell (2026-12-29), so that a program that never answers does not hold Core's thread, and Core goes on once the user leaves; a second use of the clipboard meanwhile fails at once. Once a check, made each half second, has seen that the user left, the job says nothing more of it; an answer that comes before that is still said.
 - What happens between a listener's end and the next one's registration is not heard, such as an alert; only the programs that closed are told. A listener whose registration takes longer than a due time (`HANDLING_DEADLINE`) is run again, and could be so repeatedly; with the program in front stalled, registering took about 6 seconds ([the experiment](https://github.com/Neurrone/verbatim/blob/main/experiments/the-listeners-registration-waits-on-the-foreground-application/readme.md)).
 - Events from an outpost's pipe and from the listener's have no common order in Core, as NVDA's UI Automation events and its MSAA events have none in NVDA. Where they race, each outcome NVDA could produce is allowed. A single required outcome was rejected, since the process split cannot order the two without holding one reader's tells.
 - A crash of Core leaves the tray icon until the taskbar redraws it; the next Core adds its own (Claude, 2026-12-10).

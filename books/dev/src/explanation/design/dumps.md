@@ -77,7 +77,7 @@ Core's `take` of a key holds the whole `HookedKey`, the hook's decision and all 
 
 So nothing is given twice or left out. The rule goes by the take and not by the receipt, because Core's pipe thread writes a message's `receive` before Core takes it, and a message still waiting in Core's inbox is not a job, so a checkpoint may fall between the two. A reader's main thread reads its own pipe, so there the receipt is the take.
 
-A receiver takes what its own log says it took: the replayed sender's version where there is one, else the recorded content (Dickson, 2026-12-22). A sender whose turn was run and that did not make the hand-off is a miss. Where the sender is not in the dump, or its turn began before its start point, nothing is listed.
+A receiver takes what its own log says it took: the replayed sender's version where there is one, else the recorded content. A sender whose turn was run and that did not make the hand-off is a miss. Where the sender is not in the dump, or its turn began before its start point, nothing is listed.
 
 Where each hand-off's sender starts:
 
@@ -143,7 +143,7 @@ Core and the guardian each have one thread that writes dumps, one at a time, sin
 - **Each writer keeps its 2 newest dumps** (`KEPT`), of any size, and deletes a dump's files together.
 - **Everything is written as a part and renamed once whole.** If the minidump cannot be written, the rings still are, and the reverse.
 
-The rings are copied one after another while their processes run. So a later copy may hold a message whose sender's earlier copy lacks it. Each log ends at its own copy's end (Dickson, 2026-12-22), and the receiver's log has the message.
+The rings are copied one after another while their processes run. So a later copy may hold a message whose sender's earlier copy lacks it. Each log ends at its own copy's end, and the receiver's log has the message.
 
 ### The panicking input
 
@@ -151,7 +151,7 @@ What a thread was working on when it panicked is saved, so that a panic caught i
 
 ### Security
 
-- **A dump may hold what the user typed or read**, in the rings, the panicking inputs and the stacks of a minidump. Dickson accepted it.
+- **A dump may hold what the user typed or read**, in the rings, the panicking inputs and the stacks of a minidump. This is accepted.
 - **A child writes its own ring and its own page**, so its parent parses both strictly: a page into a valid crash record or none, a panic slot within its bounds, and a ring only offline, by the loader, which stops at the first frame that does not fit.
 - **What a taken-over reader can do with its crash link** is to get one snapshot in its life, after which it is ended. Core judges that it asked by its own wait, which was met or was not, so resetting the event takes nothing back.
 - **The readers' job allows breakaway**, without which Windows refuses the snapshot. [The security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md), "Sandboxing each process", has what it gives a reader and why it was accepted.
@@ -174,8 +174,6 @@ A dump that shows a bug becomes a test only when it is committed with the fix.
 [The performance page](../../reference/performance/core.md) has the figures: what a line costs, how fast a ring fills, and how long a snapshot takes. In memory, each traced process commits 64 MiB, which it uses as its ring fills, so Verbatim with ten outposts holds about 768 MiB. Until a child crashes or hangs, its crash link costs it one page of memory and a few handles, and no thread or wake-up.
 
 ## Decisions
-
-Dickson's rulings:
 
 - The trace is on by default in Core and every reader, to be looked at again once floods in a terminal can be measured, and a ring is 64 MiB, to be refined in real use. (2026-12-20)
 - A dump replays from real use, so from an arbitrary point: Core and the readers write checkpoints. (2026-12-20)

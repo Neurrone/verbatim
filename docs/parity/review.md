@@ -8,7 +8,7 @@ NVDA's default is simple review on, a filtered tree ([Focus and the navigator](.
 
 Verbatim: simple review is off by default, where NVDA's is on. The setting `simple_review_mode`, and a command that NVDA gives no key either, choose between the two trees. Next and previous in flow are to use the simple tree in either setting, as NVDA's do, and `followFocus` comes with NVDA's name and default when the review row builds them.
 
-**Approved** (Dickson, 2026-12-09).
+**Approved**.
 
 ### A simple review move over very many objects
 
@@ -16,7 +16,7 @@ With simple review on, NVDA passes over every object that is there for layout un
 
 Verbatim ends the move after passing over 1,000 objects, in one run or in many, says nothing and stays.
 
-**Approved** (Dickson, 2027-01-02): as built, since a program that answers with a loop of objects would otherwise hold the reader for good.
+**Approved**: as built, since a program that answers with a loop of objects would otherwise hold the reader for good.
 
 ### Text that only a text pattern has
 
@@ -24,7 +24,7 @@ With simple review on, NVDA passes over a static text that is blank. It judges o
 
 Verbatim judges every static text by its name, value and description, so one that has text in its pattern alone is passed over.
 
-**Approved** (Dickson, 2027-01-02) until [the review phase](../roadmap/review.md) reads it. Whether a text has the pattern comes with the first read, so only a blank one that has it needs a request more.
+**Approved** until [the review phase](../roadmap/review.md) reads it. Whether a text has the pattern comes with the first read, so only a blank one that has it needs a request more.
 
 ### Navigator object that can no longer be asked
 
@@ -32,7 +32,7 @@ With no navigator object each navigator command says "No navigator object" in bo
 
 Verbatim says "No navigator object" for every command where the program's reader ended, where the focus's element could not be found ([backends](backends.md), "Focus elements an outpost cannot find"), and before the first focus, where NVDA has the desktop. Until the reader of a closed program has ended, a move says its edge, as NVDA's.
 
-**Approved** (Dickson, 2027-01-02): Verbatim keeps its message, since it says what is the matter, where NVDA says a dead control's role or nothing.
+**Approved**: Verbatim keeps its message, since it says what is the matter, where NVDA says a dead control's role or nothing.
 
 ### Report of the current object, pressed again
 
@@ -40,7 +40,7 @@ NVDA spells the object on the second press and copies its text on the third (`gl
 
 Verbatim reports it again on each press.
 
-**Approved** (Dickson, 2027-01-02): until spelling and writing the clipboard are built, as the roadmap has it ([review](../roadmap/review.md)).
+**Approved**: until spelling and writing the clipboard are built, as the roadmap has it ([review](../roadmap/review.md)).
 
 ### Rows and columns of a list reported as the current object
 
@@ -48,7 +48,7 @@ NVDA says how many rows and columns a list or table has where the user asks what
 
 Verbatim leaves the counts out: "Items View list read only".
 
-**Approved** (Dickson, 2027-01-02): with the cells' rows and columns ([focus announcement](focus-announcement.md), "Table cell coordinates"), which need the same table facts read.
+**Approved**: with the cells' rows and columns ([focus announcement](focus-announcement.md), "Table cell coordinates"), which need the same table facts read.
 
 ### Navigator commands on the lock screen
 
@@ -56,7 +56,7 @@ NVDA runs the navigator commands on the lock screen and refuses only an object b
 
 Verbatim's commands are written to be refused there, but Core is not yet told that Windows is locked, so they run, and no object is checked. NVDA checks none either without UIAccess, which Verbatim lacks.
 
-**Approved** (Dickson, 2027-01-02): until secure screens are built, which tell Core the lock state and bring NVDA's check of each object ([secure screens](../roadmap/secure-screens.md)).
+**Approved**: until secure screens are built, which tell Core the lock state and bring NVDA's check of each object ([secure screens](../roadmap/secure-screens.md)).
 
 ### First child of the desktop or of a window that is not responding
 
@@ -64,7 +64,7 @@ NVDA goes from either to the topmost window in it that is visible and responding
 
 Verbatim says "No objects inside" and stays.
 
-**Approved** (Dickson, 2027-01-02) until navigation into another program's window hands over to that program's reader ([review](../roadmap/review.md)), so that a program that freezes cannot hold up the reader of the program in use.
+**Approved** until navigation into another program's window hands over to that program's reader ([review](../roadmap/review.md)), so that a program that freezes cannot hold up the reader of the program in use.
 
 ### Navigator moves in an application that stops answering
 
@@ -77,7 +77,7 @@ What NVDA does where an application stops answering during a move depends on the
 
 Verbatim stays at each of the four moves, with simple review on or off, and reports that the application is not responding, as the theme has it: by default its low tone, and where the theme speaks it, "Application not responding". Where the program or its reader has ended instead, it says what it says where nothing is there, such as "No containing object". It says that too on a window that it read by Windows' calls alone, as it does one already hung, since it asks the program nothing from there. The exception is an edit field that the navigator has gone to, whose text the application then does not give: nothing is said of it, until [the text phase](../roadmap/text.md#nvdas-text-and-editing) says its name and then the indication.
 
-**Approved** (Dickson, 2027-01-02): the user keeps their place and can press again once the application answers.
+**Approved**: the user keeps their place and can press again once the application answers.
 
 ### Capitals when spelling
 
@@ -89,7 +89,7 @@ Verbatim has the pitch change and "cap" as settings for each synthesizer, with N
 - A theme that reports capitals by sound alone, or not at all, has neither the pitch change nor "cap", whatever the settings say.
 - A theme's own words for a capital are said in place of "cap", at the changed pitch, whether or not "cap" is turned on.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### Review bottom on a final empty line
 
@@ -125,4 +125,4 @@ Verbatim: not built. The rule `row-contents-are-content` will make every such pa
 
 What users hear: NVDA says the container; Verbatim also says the part inside it.
 
-**Approved** (Dickson, 2026-12-30). The rule ships with [the Windows built-ins](../roadmap/windows-builtins.md).
+**Approved**. The rule ships with [the Windows built-ins](../roadmap/windows-builtins.md).

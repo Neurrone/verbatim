@@ -665,7 +665,7 @@ pub(super) fn connect_with(
 }
 
 /// Refuses a run that launches Verbatim while NVDA runs in the agent's
-/// session (Dickson's decision, 2026-12-18), before the run touches the
+/// session, before the run touches the
 /// desktop: the two would both speak and take the keys, and NVDA's UI
 /// Automation calls would run beside the run's. `nvda_running` is asked
 /// only for such a run; a run against NVDA, comparing or recording, is

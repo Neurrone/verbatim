@@ -1,6 +1,6 @@
 # UI Automation performance
 
-Core says in a batch what it needs, and the outpost chooses how to read it. This phase makes that choice for every step by measurement, inside the outpost, with no change to what Core asks or to what is said (Dickson, 2026-12-30). Until then feature work reads by classic calls.
+Core says in a batch what it needs, and the outpost chooses how to read it. This phase makes that choice for every step by measurement, inside the outpost, with no change to what Core asks or to what is said. Until then feature work reads by classic calls.
 
 The usual text steps, such as reading a line, run as [remote programs](../../crates/deterministic/verbatim-reading/src/programs/mod.rs) already. The steps that walk between controls are made of calls.
 

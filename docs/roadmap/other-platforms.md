@@ -1,6 +1,6 @@
 # Explore porting to other platforms
 
-Whether Verbatim can run on the Mac and on Linux, what a port would take, and what to settle first (Dickson, 2027-01-02). The result is a recommendation for each with its cost; a port itself is approved after that.
+Whether Verbatim can run on the Mac and on Linux, what a port would take, and what to settle first. The result is a recommendation for each with its cost; a port itself is approved after that.
 
 This page is also the guide to giving Verbatim controls from anywhere but MSAA and UI Automation: another system's interface, a program that sends its own tree, or [a program inside a terminal](#a-program-inside-a-terminal). [Nonstandard sources](extension-scope.md#nonstandard-sources-of-accessibility-trees) come in an earlier phase and use the same guide.
 
@@ -8,7 +8,7 @@ It was learned on 2027-01-01 from Linda, which is NVDA made to run on Linux, fro
 
 ## The line between platforms
 
-The line is what Core asks and is told, never the system's calls (Dickson, 2027-01-01). So there is no trait for a platform, a keyboard or a window system, and a fact only one system has stays, with "there is no such thing" as an answer.
+The line is what Core asks and is told, never the system's calls. So there is no trait for a platform, a keyboard or a window system, and a fact only one system has stays, with "there is no such thing" as an answer.
 
 On the near side, and carried over whole: the order of Core's work, what is said of a control, settings, rules, recording and replay. Windows' key codes stay as the numbers of keys on every system, as Linda found harmless.
 
@@ -19,7 +19,7 @@ A source is whoever tells Core of controls and answers questions about them. Whe
 ### What a source does
 
 - It runs in numbered generations, and every control it names carries its generation. Core starts and ends each, or is told of its end.
-- It tells events, each about a control it holds, with the new value where it has it. Verbatim alone chooses the words (Dickson, 2027-01-01).
+- It tells events, each about a control it holds, with the new value where it has it. Verbatim alone chooses the words.
 - It answers each question once. "I have no such thing", "I do not know" and "it failed" are three answers.
 - It gives numbers that are never used again, and says itself which control of a new snapshot is the one from before. Without that each snapshot is a new focus and is said again.
 - It promises order only within one connection. Core accepts none between two sources.
@@ -42,7 +42,7 @@ One source speaks for a place at a time. Nobody matches a control of one source 
    - Which running copy it is: a process today, perhaps a connection. Another machine's process number is never one of ours.
    - Where it is shown: a window today, perhaps a tab in it.
 4. The control's identity gains a kind (`Identity` in `verbatim-protocol`), and with it the events, rules and control protocol that name one. Each is a change of messages, which Dickson decides.
-5. The rules name an interface by a type of their own (Dickson, 2027-01-02). Today `Backend` is both the interface a rule names and the way a window is read, so a third interface for rules would be one that a window could be said to be read by.
+5. The rules name an interface by a type of their own. Today `Backend` is both the interface a rule names and the way a window is read, so a third interface for rules would be one that a window could be said to be read by.
 6. The start waits for each source and the keyboard to answer or to say that they cannot, in place of the hook, the listener and the outposts.
 
 The trial of a source that sends whole trees, with no window, touched 59 files, tests included: focus, moving between it and Windows, a changed name, its loss and a rule by application name, with the recordings still replaying alike.
@@ -82,7 +82,7 @@ Not solved:
 
 - **Two tabs.** A window does not say which tab is shown, so with two sources in one window neither speaks. It takes one fact, which terminal control shows which source. Whether Windows Terminal gives a pane an identity that the program inside can know is not checked.
 - **New output while the program speaks.** Shown only as the following that stops, since Verbatim did not read terminal output yet.
-- **How the program connects.** An extension makes only outgoing connections ([security model](../design/security-model.md), X15); incoming ones come after the first extensions phase (Dickson, 2027-01-01).
+- **How the program connects.** An extension makes only outgoing connections ([security model](../design/security-model.md), X15); incoming ones come after the first extensions phase.
 - **A terminal made an edit field only by a rule** would hold the program as it starts and not on a return. **The terminal's reader** is not spared when it seems hung, and **a repeated focus event** on the terminal would be said again. Read in the trial's code, not tested.
 - **Many caret moves** are each said in order until a key cuts them.
 

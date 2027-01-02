@@ -1,6 +1,6 @@
 # Help
 
-Help from within Verbatim's own windows (Dickson, 2026-12-28).
+Help from within Verbatim's own windows.
 
 Rules: NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md).
 

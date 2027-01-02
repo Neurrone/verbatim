@@ -8,7 +8,7 @@ NVDA queues an empty utterance for the empty line after the text's final line br
 
 Verbatim leaves it out.
 
-**Approved** (Dickson, 2026-12-24).
+**Approved**.
 
 ### Speech settings model
 
@@ -20,12 +20,12 @@ Verbatim:
 - when the configured synthesizer cannot start, tries the other registered synthesizers, eSpeak NG first, and does not start when none can, having no silent synthesizer;
 - counts a synthesizer as unable to start when it has not started with its saved settings within a limit, where NVDA waits for as long as it takes: each has 5 seconds from when it is tried, and the last one left has 7, at a start and at a switch alike, so one hung synthesizer does not keep Verbatim silent; a slow one is given up too, and the other is used until Verbatim starts again or the user chooses another (Claude, 2026-12-27);
 - counts it as unable to start too when its host crashes or hangs on a saved setting, at a start and at a switch; the last one left is kept instead, speaking without that setting and those after it (Claude, 2026-12-23);
-- at a switch, ends the old synthesizer before it starts the new one, and starts the old one again if the new one fails, as NVDA does (529 to 533 and 548 to 558); a saved value it is then lost at is left out, as at a start. **Approved** (Dickson, 2026-12-27);
-- says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus where that synthesizer has started by then, else behind what waits, the first focus among it, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written. **Approved** (Dickson, 2026-12-23; that the words may come after the first focus, 2026-12-24);
-- does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. So it is with a value changed while Verbatim runs and refused, where NVDA's ring writes the voice that runs into the configuration (`synthSettingsRing.py` 92 to 98). That extension is **Approved** (Dickson, 2026-12-27);
+- at a switch, ends the old synthesizer before it starts the new one, and starts the old one again if the new one fails, as NVDA does (529 to 533 and 548 to 558); a saved value it is then lost at is left out, as at a start. **Approved**;
+- says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus where that synthesizer has started by then, else behind what waits, the first focus among it, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written. **Approved**, and that the words may come after the first focus;
+- does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. So it is with a value changed while Verbatim runs and refused, where NVDA's ring writes the voice that runs into the configuration (`synthSettingsRing.py` 92 to 98). That extension is **Approved**;
 - uses the synthesizer's own default voice; where that OneCore voice cannot be read or is not installed, one of Windows' language and country, then of its language, then any, as NVDA's OneCore driver chooses every default (`_getDefaultVoice`, `synthDrivers/oneCore.py` 605 to 639), but without looking first for one of the reader's own language when that is set to another than Windows'. That last difference is **Pending** (Claude, 2026-12-25).
 
-**Approved** (Dickson, 2026-12-24).
+**Approved**.
 
 ### A value the synthesizer crashed at
 
@@ -33,7 +33,7 @@ NVDA runs its synthesizers' engines in its own process, so a value that crashes 
 
 Verbatim drops a new value that two hosts are lost at, and one the synthesizer refuses, and puts back the last value that ran. Chosen again at once, a dropped value is said, as "Rate 75", and skipped: the voice stays as it was until a different value is chosen for that setting.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### A line the synthesizer fails at
 
@@ -41,7 +41,7 @@ NVDA runs its synthesizers' engines in its own process, so one that crashes ends
 
 Verbatim plays what the synthesizer gave of the line, leaves out the rest, and says what comes next, with a new process of the synthesizer where the last one crashed or hung. A hang is judged after ten seconds. After an error it does the same, as NVDA does. The line is not tried again.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The gap between two utterances
 
@@ -49,7 +49,7 @@ NVDA leaves a longer gap between two utterances that follow each other, such as 
 
 Verbatim's gap is shorter: at most 18 ms with OneCore, and 8 to 9 ms with eSpeak NG.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The settings ring while a synthesizer loads
 
@@ -57,7 +57,7 @@ NVDA's main thread waits as a synthesizer loads, so a key of the ring pressed me
 
 Verbatim says and does nothing for such a key, and the ring does not move. "No settings" is said only of a synthesizer that has none, as in NVDA.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### The synthesizer before one is chosen
 
@@ -65,7 +65,7 @@ NVDA starts with Windows OneCore until the user chooses a synthesizer (`speech.s
 
 Verbatim starts with eSpeak NG.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### eSpeak NG's default rate, pitch and inflection
 
@@ -73,7 +73,7 @@ NVDA's driver starts eSpeak NG at rate 30, pitch 40 and inflection 75 (`synthDri
 
 Verbatim starts it at rate 50, pitch 50 and inflection 80.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### eSpeak NG's rate boost in the settings ring
 
@@ -81,7 +81,7 @@ NVDA's ring has a rate boost between eSpeak NG's rate and its pitch (`synthDrive
 
 Verbatim has no rate boost for eSpeak NG yet: the next setting after the rate is the pitch. It comes with [the synthesizers' phase](../roadmap/synthesizers.md).
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### eSpeak NG's pitch or inflection stepped from 50
 
@@ -89,7 +89,7 @@ NVDA turns a percentage into eSpeak NG's own 0 to 99 and reads it back, rounding
 
 Verbatim keeps the value it was given: "Pitch 55" or "Pitch 45".
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### A setting changed just before Verbatim quits
 
@@ -97,7 +97,7 @@ NVDA's ring writes a changed value into its configuration in memory at once (`sy
 
 Verbatim saves a change once the synthesizer's host has answered that it runs. One made just before a quit is lost where that answer has not been taken: usually a moment, but longer while the host starts or finishes the words it is saying. A change not yet answered when a switch of synthesizer begins is lost in the same way. So is the first of two quick changes of one setting where the synthesizer refuses the second: the first is heard, and the file keeps the older value. A step of the ring not yet answered is lost too where the settings dialog's slider then tries the same setting and Escape undoes that.
 
-**Approved** (Dickson, 2026-12-27 and, for the two quick changes and the step lost to a slider, 2026-12-28).
+**Approved**.
 
 ### An audio device lost or missing
 
@@ -109,11 +109,11 @@ NVDA started with no device stays silent once one arrives, since a player that c
 
 Verbatim:
 
-- opens a stream only when something is to play and none is open on the default device, once. When none opens, or one fails before it has played, what is held and waiting is lost with its marks, a warning is logged, and the next thing said tries again; one more try before that is for the device alone ("The audio device kept awake"). A device that returns plays only what is said from then on, and say-all stops where it was and stays stopped, both as in NVDA. That speech is lost is **Approved** (Dickson, 2026-12-23);
+- opens a stream only when something is to play and none is open on the default device, once. When none opens, or one fails before it has played, what is held and waiting is lost with its marks, a warning is logged, and the next thing said tries again; one more try before that is for the device alone ("The audio device kept awake"). A device that returns plays only what is said from then on, and say-all stops where it was and stays stopped, both as in NVDA. That speech is lost is **Approved**;
 - after a stream that failed as it played, opens another as soon as Windows names another default device, or 200 ms after, the longest NVDA waits before it looks. What was cut short goes on from where it stopped, where NVDA loses up to 400 ms, and a mark is told only once what is before it has been heard;
 - keeps paused speech, whose resume tries again, where NVDA's player starts it as it finds the loss (`wasapi.cpp` 409 to 415, 448 to 458).
 
-**Approved** (Dickson, 2026-12-24): these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Where it differs from NVDA", gives each with NVDA's lines.
+**Approved**: these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Where it differs from NVDA", gives each with NVDA's lines.
 
 ### The chosen output device lost or returned
 
@@ -121,25 +121,25 @@ While the device chosen as "Audio output device" is not there, NVDA plays on the
 
 Verbatim plays on the same device in each case, and goes on from where it stopped, as "An audio device lost or missing" says of a new default. When the chosen device is lost as it plays, Verbatim always waits 200 ms before it opens another.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### Speech and sounds as the audio device is changed
 
 When the output device is changed in its settings, NVDA loads its synthesizer again, which ends what is being said (`gui/settingsDialogs.py` 3792 to 3798; `synthDriverHandler.py` 529 to 533). A sound that plays ends on the old device, since each sound has a player of its own (`playWaveFile`, `nvwave.py`). In Verbatim speech ends too, but a sound tied to no utterance, such as the exit's, goes on, on the new device; one of an utterance ends with it. Paused speech is kept, and its resume plays on the new device.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### A new audio device that cannot be opened
 
 NVDA saves the choice first. With eSpeak NG it then says that the synthesizer could not be loaded (`gui/settingsDialogs.py` 3795 to 3798; `synthDrivers/_espeak.py` 382), and with OneCore nothing, since that makes its player with its first audio (`synthDrivers/oneCore.py` 272). Verbatim says that the audio device could not be opened, goes on with the device it had, and keeps that in the settings.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### Audio devices that Windows cannot list
 
 NVDA handles no error of Windows' as it lists the devices for its Audio page (`getOutputDevices`, `utils/mmdevice.py`; `AudioPanel.makeSettings`, `gui/settingsDialogs.py`). In Verbatim the page opens with that one control unavailable, its paragraph says that the devices could not be listed, and OK leaves the device as it was.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### Sounds that follow the voice's volume
 
@@ -152,7 +152,7 @@ Verbatim does the same with `[audio] sound_volume_follows_voice`, but for four c
 - a restart of a crashed synthesizer may drop the volume that it crashed with. Sounds keep to that volume until the next change of a setting of the voice, though the voice is back at the synthesizer's own. In NVDA such a crash ends NVDA;
 - when Windows ends the session, NVDA plays its exit sound with its synthesizer still loaded, so that one follows the voice (`onEndSession`, `core.py` 662 to 677). Verbatim plays no exit sound then: the guardian ends every process at once (`session_ended`, `crates/verbatim-guardian/src/run.rs`). Closed by Restart Manager alone, it quits as it does from its menu, with the exit sound at the sounds' own volume.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### An exit sound that is missing
 
@@ -171,7 +171,7 @@ Verbatim opens another as Windows tells of a new default device, or of the chose
 - A device that does not open, or is lost before anything plays on it, is tried once more, after 200 ms or at such a notice, and then only at the next notice or for the next thing said, where NVDA tries without a pause. So another program that holds the device alone does not keep a processor busy.
 - Verbatim is not told when only the format of the chosen device is changed, which ends its stream, so it opens the device again only for the next thing said. With white noise on it looks every 200 ms, as NVDA does.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### A long text is synthesized in pieces
 
@@ -179,7 +179,7 @@ NVDA gives the synthesizer an utterance's text whole, however long: OneCore as o
 
 Verbatim gives it a text over 1,000 characters in pieces of at most 1,000, cut at the last sentence end, else clause, else word, else between two characters, and asks for a piece only as the audio before it nears its end. So the first words of a long line are not held up by the synthesis of all of it, and a cut inside a sentence is heard as a sentence's end. With OneCore a sentence's end that falls at a cut has a pause of about 50 ms, against 450 ms in the same text whole, and a cut between two words has some 40 ms more; both stay until the second part of [the speech reducer's phase](../roadmap/speech-reducer.md).
 
-**Approved** (Dickson, 2026-12-24).
+**Approved**.
 
 ### A line over 64 KB
 
@@ -187,7 +187,7 @@ NVDA reads a line's text whole, with no limit (`_getTextFromUIARange`, `NVDAObje
 
 Verbatim reads at most 64 KB of UTF-8 of one line, or of any other unit of text (`MAX_CHUNK_BYTES`), cut at a character boundary, so that one unit cannot grow without bound what crosses between its processes. The rest of the line is not spoken, and the user is not told.
 
-**Approved** (Dickson, 2026-12-24).
+**Approved**.
 
 ### Settings dialog during a synthesizer switch
 
@@ -195,7 +195,7 @@ NVDA's Select Synthesizer dialog's OK calls `setSynth` on the GUI thread (`Synth
 
 Verbatim: the switch does not block the GUI thread, since a synthesizer host can take its time limit to start, so the settings dialog can be used and closed meanwhile. OK in Select Synthesizer saves the choice once the synthesizer chosen runs, and the settings dialog's OK, Apply and Cancel neither save nor undo it. Where another runs in its place, the choice in the file stays as it was. Values tried of the synthesizer that ran end unsaved, as NVDA's do when `setSynth` ends the driver.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The Speech page while another synthesizer starts to run
 
@@ -203,7 +203,7 @@ NVDA makes its whole Voice group again from the configuration when the synthesiz
 
 Verbatim: only what is the synthesizer's own changes: the controls of its settings are made again, and the capital pitch, "cap" and spelling settings show the new synthesizer's values. An edit of any other control stays until OK, Apply or Cancel. The focus stays where it is, or goes to the first of the synthesizer's settings where it was on one of those.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### Select Synthesizer while it switches
 
@@ -213,7 +213,7 @@ Verbatim: OK leaves the window open with "Switching synthesizer" shown under the
 
 The window is modal over the settings dialog, as NVDA's (`onChangeSynth`, `gui/settingsDialogs.py`). The menu's Settings item, chosen while it is open, opens nothing, and nothing is said of that: the focus goes to Select Synthesizer. NVDA's rule against opening a dialog is for message boxes alone (`gui/blockAction.py`), so it does not refuse either; it asks for the focus on its settings dialog (`popupSettingsDialog`, `gui/__init__.py`), which is disabled then.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### Sonification
 
@@ -222,7 +222,7 @@ NVDA reports a spelling error by speech alone by default ([Sonification](../nvda
 Verbatim:
 
 - In the default theme a spelling error is reported by speech and sound: where an error starts the sound plays and then "spelling error" is spoken; where it ends only the words "out of spelling error" are spoken. **Approved**.
-- A key press that cancels speech also stops an in-stream sound already playing. **Approved** (Dickson, 2026-12-24).
+- A key press that cancels speech also stops an in-stream sound already playing. **Approved**.
 
 ### Which text attributes are fetched
 
@@ -234,7 +234,7 @@ Verbatim fetches the attributes the theme's indications ask for, among those the
 
 Where a provider gives an attribute as a type of number that Windows does not pass on, such as a single-precision or 64-bit one, `GetAttributeValues` fails for all the attributes asked. By NVDA's code nothing catches that (`BulkUIATextRangeAttributeValueFetcher`, `UIAHandler/utils.py` 259 to 266; `getTextWithFields`, `NVDAObjects/UIA/__init__.py` 1037 to 1041; `speech/speech.py` 1602), so its read of the text ends there. Verbatim says the text without its formatting. Verbatim's side was run against mockapp (`contract/facts/faults.rs`); NVDA's was read from its source, not run.
 
-**Approved** (Dickson, 2026-12-31).
+**Approved**.
 
 ### The pause of a delayed description a character has none of
 
@@ -242,7 +242,7 @@ With "Delayed descriptions for characters on cursor movement" on, NVDA follows a
 
 Verbatim says a description as NVDA does, and has neither the second utterance nor the pause for a character with none, so what comes next is said at once.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### Symbol/punctuation processing, speech dictionaries, character descriptions
 

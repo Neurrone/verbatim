@@ -355,7 +355,7 @@ fn words_of(text: &'static str, offsets: &[u32]) -> Vec<(u32, u32)> {
     found
 }
 
-/// Words are `verbatim-text`'s, by Dickson's ruling (`docs/parity/text.md`,
+/// Words are `verbatim-text`'s, as ruled (`docs/parity/text.md`,
 /// "Text is segmented by Unicode's rules"): Chinese by its dictionary,
 /// where Uniscribe makes each character a word ((0, 1), (2, 3), (4, 5) and
 /// (5, 6) here), and a full stop after a word a word of its own, where
@@ -464,7 +464,7 @@ fn characters_of(text: &'static str, offsets: &[u32]) -> Vec<(u32, u32)> {
     found
 }
 
-/// A character is a grapheme cluster, by Dickson's ruling
+/// A character is a grapheme cluster, as ruled
 /// (`docs/parity/text.md`, "Text is segmented by Unicode's rules"): a
 /// letter with its combining accent and a surrogate pair are one each, as
 /// Uniscribe also has them; a Hangul syllable spelled in jamo is one,

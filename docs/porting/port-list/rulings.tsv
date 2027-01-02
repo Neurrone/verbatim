@@ -134,9 +134,9 @@ class	NVDAObjects/IAccessible/chromium.py	ComboboxListItem	ia2-helper	core	brows
 class	NVDAObjects/IAccessible/chromium.py	Document	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/chromium.py	Editor	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/chromium.py	EditorTextInfo	ia2-helper	core	browser support
-class	NVDAObjects/IAccessible/chromium.py	Figure	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
+class	NVDAObjects/IAccessible/chromium.py	Figure	ia2-helper	extension	a built-in rule for what a browser reports wrongly
 class	NVDAObjects/IAccessible/chromium.py	PresentationalList	ia2-helper	core	browser support
-class	NVDAObjects/IAccessible/chromium.py	ToggleButton	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
+class	NVDAObjects/IAccessible/chromium.py	ToggleButton	ia2-helper	extension	a built-in rule for what a browser reports wrongly
 class	NVDAObjects/IAccessible/delphi.py	Form	windows-builtins	extension	node rules by window class
 class	NVDAObjects/IAccessible/delphi.py	TGroupBox	windows-builtins	extension	node rules by window class
 class	NVDAObjects/IAccessible/delphi.py	TRichView	windows-builtins	extension	node rules by window class
@@ -147,7 +147,7 @@ class	NVDAObjects/IAccessible/hh.py	KeywordList	windows-builtins	extension	an `o
 class	NVDAObjects/IAccessible/ia2TextMozilla.py	MozillaCompoundTextInfo	ia2-helper	core	IAccessible2 compound text for browsers
 class	NVDAObjects/IAccessible/ia2Web.py	Application	ia2-helper	core	IAccessible2 web content
 class	NVDAObjects/IAccessible/ia2Web.py	Article	ia2-helper	core	IAccessible2 web content
-class	NVDAObjects/IAccessible/ia2Web.py	BlockQuote	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
+class	NVDAObjects/IAccessible/ia2Web.py	BlockQuote	ia2-helper	extension	a built-in rule for what a browser reports wrongly
 class	NVDAObjects/IAccessible/ia2Web.py	Document	ia2-helper	core	IAccessible2 web content
 class	NVDAObjects/IAccessible/ia2Web.py	Editor	ia2-helper	core	IAccessible2 web content
 class	NVDAObjects/IAccessible/ia2Web.py	EditorChunk	ia2-helper	core	IAccessible2 web content
@@ -161,8 +161,8 @@ class	NVDAObjects/IAccessible/mozilla.py	Document	ia2-helper	core	browser suppor
 class	NVDAObjects/IAccessible/mozilla.py	EmbeddedObject	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/mozilla.py	GeckoPluginWindowRoot	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/mozilla.py	Mozilla	ia2-helper	core	browser support
-class	NVDAObjects/IAccessible/mozilla.py	TextLeaf	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
-class	NVDAObjects/IAccessible/msOffice.py	BrokenMsoCommandBar	office-word-outlook	out	Office XP to 2003 is not supported (Dickson, 2026-12-25)
+class	NVDAObjects/IAccessible/mozilla.py	TextLeaf	ia2-helper	extension	a built-in rule for what a browser reports wrongly
+class	NVDAObjects/IAccessible/msOffice.py	BrokenMsoCommandBar	office-word-outlook	out	Office XP to 2003 is not supported
 class	NVDAObjects/IAccessible/msOffice.py	CommandBarListItem	office-word-outlook	extension	`on-node`
 class	NVDAObjects/IAccessible/msOffice.py	MSOUNISTAT	office-word-outlook	extension	node rules
 class	NVDAObjects/IAccessible/msOffice.py	MsoCommandBarToolBar	office-word-outlook	extension	node rules for its name and description; no rule yet for a toolbar of one control
@@ -536,7 +536,7 @@ class choice	NVDAObjects/IAccessible/__init__.py	ContentGenericClient.TextInfo: 
 class choice	NVDAObjects/IAccessible/__init__.py	GenericWindow.TextInfo: choose displayModel.DisplayModelTextInfo	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible._get_TextInfo: choose IA2TextTextInfo	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible._get_TextInfo: choose super().TextInfo	events-objects	core	MSAA and IAccessible2 backend
-class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert BrokenMsoCommandBar	office-word-outlook	out	Office XP to 2003 is not supported (Dickson, 2026-12-25)
+class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert BrokenMsoCommandBar	office-word-outlook	out	Office XP to 2003 is not supported
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert ContentGenericClient	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert DisplayModelEditableText	display-model	core	display model
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert Edit	text	core	Edit and RichEdit text
@@ -644,13 +644,13 @@ class choice	NVDAObjects/IAccessible/chromium.py	Document._get_treeInterceptorCl
 class choice	NVDAObjects/IAccessible/chromium.py	Editor.TextInfo: choose EditorTextInfo	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ComboboxListItem	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Editor	ia2-helper	core	browser support
-class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Figure	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
+class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Figure	ia2-helper	extension	a built-in rule for what a browser reports wrongly
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert PresentationalList	ia2-helper	core	browser support
-class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ToggleButton	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
+class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ToggleButton	ia2-helper	extension	a built-in rule for what a browser reports wrongly
 class choice	NVDAObjects/IAccessible/ia2Web.py	Editor.TextInfo: choose MozillaCompoundTextInfo	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Application	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Article	ia2-helper	core	IAccessible2 web content
-class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert BlockQuote	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
+class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert BlockQuote	ia2-helper	extension	a built-in rule for what a browser reports wrongly
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Dialog	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Editor	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert EditorChunk	ia2-helper	core	IAccessible2 web content
@@ -968,31 +968,31 @@ control	gui/addonGui.py	ErrorAddonInstallDialog: OK	extension-host	core
 control	gui/addonGui.py	IncompatibleAddonsDialog: About add-on	extension-host	core	
 control	gui/addonGui.py	IncompatibleAddonsDialog: Close	extension-host	core	
 control	gui/addonGui.py	IncompatibleAddonsDialog: Incompatible add-ons	extension-host	core	
-control	gui/addonStoreGui/controls/details.py	AddonDetails: descriptionTextCtrl	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/details.py	AddonDetails: otherDetailsTextCtrl	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/details.py	AddonDetails: self._actionsLabelText	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/details.py	AddonDetails: descriptionTextCtrl	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/details.py	AddonDetails: otherDetailsTextCtrl	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/details.py	AddonDetails: self._actionsLabelText	extension-host	out	Add-on Store, out of scope
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: About add-on	extension-host	core	
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: No	extension-host	core	
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Remember this choice for subsequent add-ons	extension-host	core	
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Yes	extension-host	core	
-control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Close	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Open Add-on Store	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Update (and enable) all or Update all	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: addonsList	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Close	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Open Add-on Store	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Update (and enable) all or Update all	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: addonsList	extension-host	out	Add-on Store, out of scope
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: About add-on	installed-copy	core	copying extensions to an installed copy
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Add-ons	installed-copy	core	copying extensions to an installed copy
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Cancel	installed-copy	core	copying extensions to an installed copy
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Continue	installed-copy	core	copying extensions to an installed copy
-control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: Don't show this message again	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: OK	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Channel:	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Enabled/disabled:	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Include incompatible add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Install from external source	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Sort by column:	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListTabs	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListView	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: searchFilterCtrl	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: Don't show this message again	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: OK	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Channel:	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Enabled/disabled:	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Include incompatible add-ons	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Install from external source	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Sort by column:	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListTabs	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListView	extension-host	out	Add-on Store, out of scope
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: searchFilterCtrl	extension-host	out	Add-on Store, out of scope
 control	gui/configManagement.py	FactoryResetUndoDialog: Undo	profiles	core	factory reset
 control	gui/configProfiles.py	NewProfileDialog: Profile name:	profiles	core	profiles
 control	gui/configProfiles.py	NewProfileDialog: Use this profile for:	profiles	core	profiles
@@ -1043,11 +1043,11 @@ control	gui/message.py	DefaultButtonSet: Don't save	gui
 control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	gui		
 control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	gui		
 control	gui/settingsDialogs.py	AddSymbolDialog: Symbol:	speech-text	core	symbol pronunciation
-control	gui/settingsDialogs.py	AddonStorePanel: Allow automatic updates to install incompatible add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/settingsDialogs.py	AddonStorePanel: Automatic updates:	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/settingsDialogs.py	AddonStorePanel: Change	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/settingsDialogs.py	AddonStorePanel: Default update channel:	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-control	gui/settingsDialogs.py	AddonStorePanel: mirrorURLTextBox	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/settingsDialogs.py	AddonStorePanel: Allow automatic updates to install incompatible add-ons	extension-host	out	Add-on Store, out of scope
+control	gui/settingsDialogs.py	AddonStorePanel: Automatic updates:	extension-host	out	Add-on Store, out of scope
+control	gui/settingsDialogs.py	AddonStorePanel: Change	extension-host	out	Add-on Store, out of scope
+control	gui/settingsDialogs.py	AddonStorePanel: Default update channel:	extension-host	out	Add-on Store, out of scope
+control	gui/settingsDialogs.py	AddonStorePanel: mirrorURLTextBox	extension-host	out	Add-on Store, out of scope
 control	gui/settingsDialogs.py	AdvancedPanel: I understand that changing these settings may cause NVDA to function incorrectly.	own-windows		
 control	gui/settingsDialogs.py	AdvancedPanel: Restore defaults	own-windows		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Attempt to cancel speech for expired focus events:	focus		
@@ -1303,9 +1303,9 @@ control	gui/speechDict.py	DictionaryEntryDialog: Comment	speech-text	core	speech
 control	gui/speechDict.py	DictionaryEntryDialog: Pattern	speech-text	core	speech dictionaries
 control	gui/speechDict.py	DictionaryEntryDialog: Replacement	speech-text	core	speech dictionaries
 control	gui/speechDict.py	DictionaryEntryDialog: Type	speech-text	core	speech dictionaries
-control	gui/startupDialogs.py	AskAllowUsageStatsDialog: No	installed-copy	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
-control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Remind me later	installed-copy	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
-control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Yes	installed-copy	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: No	installed-copy	out	Usage statistics sent to NV Access, out of scope
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Remind me later	installed-copy	out	Usage statistics sent to NV Access, out of scope
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Yes	installed-copy	out	Usage statistics sent to NV Access, out of scope
 control	gui/startupDialogs.py	LauncherDialog: Continue running	installed-copy	core	launcher
 control	gui/startupDialogs.py	LauncherDialog: Create portable copy	installed-copy	core	launcher
 control	gui/startupDialogs.py	LauncherDialog: Exit	installed-copy	core	launcher
@@ -1357,12 +1357,12 @@ dialog	gui/__init__.py	MainFrame	own-windows
 dialog	gui/addonGui.py	ConfirmAddonInstallDialog	extension-host	core	
 dialog	gui/addonGui.py	ErrorAddonInstallDialog	extension-host	core	
 dialog	gui/addonGui.py	IncompatibleAddonsDialog	extension-host	core	
-dialog	gui/addonStoreGui/controls/details.py	AddonDetails	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+dialog	gui/addonStoreGui/controls/details.py	AddonDetails	extension-host	out	Add-on Store, out of scope
 dialog	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons	extension-host	core	
-dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog	extension-host	out	Add-on Store, out of scope
 dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog	installed-copy	core	copying extensions to an installed copy
-dialog	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+dialog	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog	extension-host	out	Add-on Store, out of scope
+dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog	extension-host	out	Add-on Store, out of scope
 dialog	gui/configManagement.py	FactoryResetUndoDialog	profiles	core	factory reset
 dialog	gui/configProfiles.py	NewProfileDialog	profiles	core	profiles
 dialog	gui/configProfiles.py	ProfilesDialog	profiles	core	profiles
@@ -1381,7 +1381,7 @@ dialog	gui/nvdaControls.py	DPIScaledDialog	own-windows
 dialog	gui/nvdaControls.py	MessageDialog	gui		
 dialog	gui/nvdaControls.py	_ContinueCancelDialog	gui		
 dialog	gui/settingsDialogs.py	AddSymbolDialog	speech-text	core	symbol pronunciation
-dialog	gui/settingsDialogs.py	AddonStorePanel	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+dialog	gui/settingsDialogs.py	AddonStorePanel	extension-host	out	Add-on Store, out of scope
 dialog	gui/settingsDialogs.py	AdvancedPanel	own-windows		
 dialog	gui/settingsDialogs.py	AdvancedPanelControls	own-windows		
 dialog	gui/settingsDialogs.py	AudioPanel	gui		
@@ -1420,7 +1420,7 @@ dialog	gui/speechDict.py	DictionaryDialog	speech-text	core	speech dictionaries
 dialog	gui/speechDict.py	DictionaryEntryDialog	speech-text	core	speech dictionaries
 dialog	gui/speechDict.py	TemporaryDictionaryDialog	speech-text	core	speech dictionaries
 dialog	gui/speechDict.py	VoiceDictionaryDialog	speech-text	core	speech dictionaries
-dialog	gui/startupDialogs.py	AskAllowUsageStatsDialog	installed-copy	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
+dialog	gui/startupDialogs.py	AskAllowUsageStatsDialog	installed-copy	out	Usage statistics sent to NV Access, out of scope
 dialog	gui/startupDialogs.py	LauncherDialog	installed-copy	core	launcher
 dialog	gui/startupDialogs.py	WelcomeDialog	installed-copy	core	first run
 dialog	pythonConsole.py	ConsoleUI	console	extension	opens the extension console, which takes the Python console's place
@@ -2883,19 +2883,19 @@ gesture	editableText.py	EditableText.script_caret_nextParagraph: kb:control+down
 gesture	editableText.py	EditableText.script_caret_nextSentence: kb:alt+downArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_previousParagraph: kb:control+upArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_previousSentence: kb:alt+upArrow	text	core	caret and editing (hot path)
-gesture	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog: kb:NVDA+control+u	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+gesture	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog: kb:NVDA+control+u	gui	out	no key opens one page of the settings
 gesture	globalCommands.py	GlobalCommands.script_activateBrailleDisplayDialog: kb:NVDA+control+a	braille-core	core	's braille feature; braille
 gesture	globalCommands.py	GlobalCommands.script_activateBrowseModeDialog: kb:NVDA+control+b	browse	core	opens a settings panel
 gesture	globalCommands.py	GlobalCommands.script_activateConfigProfilesDialog: kb:NVDA+control+p	profiles	core	opens a configurability dialog
 gesture	globalCommands.py	GlobalCommands.script_activateDocumentFormattingDialog: kb:NVDA+control+d	document-formatting	core	opens a configurability dialog
-gesture	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog: kb:NVDA+control+g	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
-gesture	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog: kb:NVDA+control+k	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+gesture	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog: kb:NVDA+control+g	gui	out	no key opens one page of the settings
+gesture	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog: kb:NVDA+control+k	gui	out	no key opens one page of the settings
 gesture	globalCommands.py	GlobalCommands.script_activateMagnifierSettingsDialog: kb:NVDA+control+w	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_activateMouseSettingsDialog: kb:NVDA+control+m	mouse-touch	core	opens a configurability dialog
 gesture	globalCommands.py	GlobalCommands.script_activateObjectPresentationDialog: kb:NVDA+control+o	own-windows		
 gesture	globalCommands.py	GlobalCommands.script_activatePythonConsole: kb:NVDA+control+z	console	extension	opens the extension console, which takes the Python console's place
-gesture	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog: kb:NVDA+control+s	gui	out	no key opens Select Synthesizer (Dickson, 2026-12-28)
-gesture	globalCommands.py	GlobalCommands.script_activateVoiceDialog: kb:NVDA+control+v	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+gesture	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog: kb:NVDA+control+s	gui	out	no key opens Select Synthesizer
+gesture	globalCommands.py	GlobalCommands.script_activateVoiceDialog: kb:NVDA+control+v	gui	out	no key opens one page of the settings
 gesture	globalCommands.py	GlobalCommands.script_braille_dots: bk:dots	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_braille_enter: bk:dot8	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_braille_eraseLastCell: bk:dot7	braille-core	core	braille
@@ -3133,7 +3133,7 @@ menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send clipboard	remote	core	
 menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send control+alt+delete	remote	core	Remote
 menu item	_remoteClient/menu.py	RemoteMenu._switchToConnectItem: Connect	remote		
 menu item	_remoteClient/menu.py	RemoteMenu._switchToDisconnectItem: Disconnect	remote		
-menu item	gui/__init__.py	SysTrayIcon.__init__: Add-on store	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/__init__.py	SysTrayIcon.__init__: Add-on store	extension-host	out	Add-on Store, out of scope
 menu item	gui/__init__.py	SysTrayIcon.__init__: Braille viewer	braille-core	core	's braille feature; braille viewer
 menu item	gui/__init__.py	SysTrayIcon.__init__: Create portable copy	installed-copy	core	installer and updater
 menu item	gui/__init__.py	SysTrayIcon.__init__: Donate	installed-copy		
@@ -3169,36 +3169,36 @@ menu item	gui/__init__.py	SysTrayIcon._appendPendingUpdateSection: Install pendi
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Default dictionary	speech-text	core	speech dictionaries
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Temporary dictionary	speech-text	core	speech dictionaries
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Voice dictionary	speech-text	core	speech dictionaries
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Cancel install of selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Disable selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Enable selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Install selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Remove selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Retry installing selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update (and enable) selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update selected add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_MonoActionsContextMenu._appendUpdateChannelSubMenu: Update channel	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/action.py	AddonUpdateChannelActionVM.__init__: channel.displayString	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Cancel install	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Community reviews	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Disable	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable (override incompatibility)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Help	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Homepage	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install (override incompatibility)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: License	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Remove	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Replace	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Retry install	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Source Code	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable, override incompatibility)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (override incompatibility)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: VirusTotal scan results	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: What's new	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Cancel install of selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Disable selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Enable selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Install selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Remove selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Retry installing selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update (and enable) selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update selected add-ons	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/controls/actions.py	_MonoActionsContextMenu._appendUpdateChannelSubMenu: Update channel	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/action.py	AddonUpdateChannelActionVM.__init__: channel.displayString	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Cancel install	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Community reviews	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Disable	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable (override incompatibility)	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Help	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Homepage	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install (override incompatibility)	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: License	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Remove	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Replace	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Retry install	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Source Code	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable)	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable, override incompatibility)	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (override incompatibility)	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: VirusTotal scan results	extension-host	out	Add-on Store, out of scope
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: What's new	extension-host	out	Add-on Store, out of scope
 menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Delete	profiles	core	profiles and configuration reset
 menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Manual deactivate or Manual activate	profiles	core	profiles
 menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: New	profiles	core	profiles and configuration reset
@@ -3236,13 +3236,13 @@ message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPFail: MessageBox Unab
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Retrieved external IP, but port {port} is most likely not currently forwarded.	remote		
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Successfully retrieved IP address. Port {port} is open.	remote		
 message dialog	_remoteClient/session.py	RemoteSession.handleMOTD: messageBox motd	remote		
-message dialog	addonStore/dataManager.py	_DataManager._do_displayError: DisplayableError displayMessage	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Add-on not supported %s	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Failed to open add-on package file at {filePath} - missing file or invalid file format	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	addonStore/install.py	installAddon: DisplayableError Failed to install add-on from %s	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Add-on download not safe: checksum failed for {name}	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to download add-on: {name}	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to save add-on as a file: {name}	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	addonStore/dataManager.py	_DataManager._do_displayError: DisplayableError displayMessage	extension-host	out	Add-on Store, out of scope
+message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Add-on not supported %s	extension-host	out	Add-on Store, out of scope
+message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Failed to open add-on package file at {filePath} - missing file or invalid file format	extension-host	out	Add-on Store, out of scope
+message dialog	addonStore/install.py	installAddon: DisplayableError Failed to install add-on from %s	extension-host	out	Add-on Store, out of scope
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Add-on download not safe: checksum failed for {name}	extension-host	out	Add-on Store, out of scope
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to download add-on: {name}	extension-host	out	Add-on Store, out of scope
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to save add-on as a file: {name}	extension-host	out	Add-on Store, out of scope
 message dialog	appModules/outlook.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Outlook...	office-word-outlook	extension	node rules
 message dialog	appModules/poedit.py	AppModule._reportControlScriptHelper: browseableMessage obj.name.replace(LEFT_TO_RIGHT_EMBEDDING, '')	third-party-builtins	extension	node rules
 message dialog	appModules/powerpnt.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Powerpoint...	office-excel		
@@ -3278,21 +3278,21 @@ message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: messageBox Fa
 message dialog	gui/addonGui.py	installAddon: messageBox Failed to open add-on package file at %s - missing file or invalid file format	extension-host		
 message dialog	gui/addonGui.py	installAddon: messageBox You are about to install version {newVersion} of {summary}, which appears to be already installed. Would you still like to update? or A version of this add-on is already installed. Would you like to update {summary} version {curVersion} to version {newVersion}?	extension-host		
 message dialog	gui/addonGui.py	promptUserForRestart: messageBox Changes were made to add-ons. You must restart NVDA for these changes to take effect. Would you like to restart now?	extension-host		
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, AddonStoreDialog._installationPromptTitle, AddonStoreDialog._installationPromptMsg(nAddonsPendingInstall))	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: messageBox AddonStoreDialog._cancelInstallationPromptMsg(numInProgress)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, AddonStoreDialog._installationPromptTitle, AddonStoreDialog._installationPromptMsg(nAddonsPendingInstall))	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: messageBox AddonStoreDialog._cancelInstallationPromptMsg(numInProgress)	extension-host	out	Add-on Store, out of scope
 message dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog.onContinue: messageBox '\n\n'.join(messageStrings)	installed-copy	core	copying extensions to an installed copy
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldEnableWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Enable add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Enabling may cause unstable behavior in NVDA. Proceed with enabling anyway?	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldInstallWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Installation may cause unstable behavior in NVDA. Proceed with installation anyway?	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedToRemoveAddonDialog: ErrorAddonInstallDialogWithYesNoButtons Remove add-on: Are you sure you wish to remove the {addon} add-on from NVDA? This cannot be undone.	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedWhenInstalledAddonVersionUnknown: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on installation may result in downgrade: {name}. The installed add-on version cannot be compared with the add-on store version. Installed version: {oldVersion}. Available version: {version}. Proceed with installation anyway?	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonInfo: messageBox '\n'.join(message)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonRequiresNVDAUpdateDialog: ErrorAddonInstallDialog Add-on installation failure: Installation of {summary} {version} has been blocked. The minimum NVDA version required for this add-on is {minimumNVDAVersion}, your current NVDA version is {NVDAVersion}	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showConfirmAddonInstallDialog: ConfirmAddonInstallDialog Add-on Installation: Are you sure you want to install this add-on? Only install add-ons from trusted sources. Addon: {summary} {version}	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, self._installationPromptTitle, self._installationPromptMsg(nAddonsPendingInstall))	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: messageBox self._cancelInstallationPromptMsg(numInProgress)	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.openExternalInstall: FileDialog Choose Add-on Package File	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._handleEnableDisable: DisplayableError self._enableErrorMessage or self._disableErrorMessage	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: browseableMessage markdown(str(cast(_AddonStoreModel, aVM.model).changelog))	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldEnableWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Enable add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Enabling may cause unstable behavior in NVDA. Proceed with enabling anyway?	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldInstallWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Installation may cause unstable behavior in NVDA. Proceed with installation anyway?	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedToRemoveAddonDialog: ErrorAddonInstallDialogWithYesNoButtons Remove add-on: Are you sure you wish to remove the {addon} add-on from NVDA? This cannot be undone.	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedWhenInstalledAddonVersionUnknown: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on installation may result in downgrade: {name}. The installed add-on version cannot be compared with the add-on store version. Installed version: {oldVersion}. Available version: {version}. Proceed with installation anyway?	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonInfo: messageBox '\n'.join(message)	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonRequiresNVDAUpdateDialog: ErrorAddonInstallDialog Add-on installation failure: Installation of {summary} {version} has been blocked. The minimum NVDA version required for this add-on is {minimumNVDAVersion}, your current NVDA version is {NVDAVersion}	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showConfirmAddonInstallDialog: ConfirmAddonInstallDialog Add-on Installation: Are you sure you want to install this add-on? Only install add-ons from trusted sources. Addon: {summary} {version}	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, self._installationPromptTitle, self._installationPromptMsg(nAddonsPendingInstall))	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: messageBox self._cancelInstallationPromptMsg(numInProgress)	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.openExternalInstall: FileDialog Choose Add-on Package File	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._handleEnableDisable: DisplayableError self._enableErrorMessage or self._disableErrorMessage	extension-host	out	Add-on Store, out of scope
+message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: browseableMessage markdown(str(cast(_AddonStoreModel, aVM.model).changelog))	extension-host	out	Add-on Store, out of scope
 message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox Error creating profile - probably read only file system.	profiles	core	profiles
 message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox That profile already exists. Please choose a different name.	profiles	core	profiles
 message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox This trigger is already associated with another profile. If you continue, it will be removed from that profile and associated with this one. Are you sure you want to continue?	profiles	core	profiles
@@ -3327,7 +3327,7 @@ message dialog	gui/installerGui.py	doInstall: messageBox The installation of NVD
 message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: FileSelector Save As	logging-tools	core	logging
 message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: messageBox Error saving log: %s	logging-tools	core	logging
 message dialog	gui/logViewer.py	activate: messageBox Log is unavailable	logging-tools	core	logging
-message dialog	gui/settingsDialogs.py	AddonStorePanel.onChangeMirrorURL: _SetURLDialog Set Add-on Store Mirror Server	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/settingsDialogs.py	AddonStorePanel.onChangeMirrorURL: _SetURLDialog Set Add-on Store Mirror Server	extension-host	out	Add-on Store, out of scope
 message dialog	gui/settingsDialogs.py	AdvancedPanelControls.isValid: _validationErrorMessageBox Failed to compile text paragraph regular expression: %s	own-windows		
 message dialog	gui/settingsDialogs.py	AudioPanel.isValid: _validationErrorMessageBox At least one sound split mode has to be checked.	own-windows		
 message dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog.onOk: messageBox Could not load the {display} display.	braille-core	core	's braille feature; braille display choice
@@ -3673,17 +3673,17 @@ script	editableText.py	EditableText.script_caret_previousParagraph	text	core	car
 script	editableText.py	EditableText.script_caret_previousSentence	text	core	caret and editing (hot path)
 script	editableText.py	EditableTextWithoutAutoSelectDetection.script_caret_changeSelection	text	core	caret and editing (hot path)
 script	globalCommands.py	GlobalCommands.script_activateAdvancedSettings	own-windows		
-script	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+script	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog	gui	out	no key opens one page of the settings
 script	globalCommands.py	GlobalCommands.script_activateBrailleDisplayDialog	braille-core	core	's braille feature; braille
 script	globalCommands.py	GlobalCommands.script_activateBrailleSettingsDialog	braille-core	core	's braille feature; braille
 script	globalCommands.py	GlobalCommands.script_activateBrowseModeDialog	browse	core	opens a settings panel
 script	globalCommands.py	GlobalCommands.script_activateConfigProfilesDialog	profiles	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateDefaultDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateDocumentFormattingDialog	document-formatting	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+script	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog	gui	out	no key opens one page of the settings
 script	globalCommands.py	GlobalCommands.script_activateInputCompositionDialog	ime	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateInputGesturesDialog	input-help	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+script	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog	gui	out	no key opens one page of the settings
 script	globalCommands.py	GlobalCommands.script_activateMagnifierSettingsDialog	magnifier		
 script	globalCommands.py	GlobalCommands.script_activateMouseSettingsDialog	mouse-touch	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateObjectPresentationDialog	own-windows		
@@ -3692,10 +3692,10 @@ script	globalCommands.py	GlobalCommands.script_activatePythonConsole	console	ext
 script	globalCommands.py	GlobalCommands.script_activateRemoteAccessSettings	remote	core	Remote
 script	globalCommands.py	GlobalCommands.script_activateReviewCursorDialog	own-windows		
 script	globalCommands.py	GlobalCommands.script_activateSpeechSymbolsDialog	speech-text	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog	gui	out	no key opens Select Synthesizer (Dickson, 2026-12-28)
+script	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog	gui	out	no key opens Select Synthesizer
 script	globalCommands.py	GlobalCommands.script_activateTemporaryDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateVisionSettingsDialog	curtain	core	screen curtain and vision
-script	globalCommands.py	GlobalCommands.script_activateVoiceDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+script	globalCommands.py	GlobalCommands.script_activateVoiceDialog	gui	out	no key opens one page of the settings
 script	globalCommands.py	GlobalCommands.script_activateVoiceDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateWindowsOCRSettings	ocr		
 script	globalCommands.py	GlobalCommands.script_braille_cycleCursorShape	braille-core	core	braille
@@ -4088,7 +4088,7 @@ setting	config/configSpec.py	featureFlag.playErrorSound	logging-tools	core	loggi
 setting	config/configSpec.py	featureFlag.speechDictsUseModernRegex	speech-text	core	speech dictionaries
 setting	config/configSpec.py	general.askToExit	own-windows		
 setting	config/configSpec.py	general.language	input-help	core	localization
-setting	config/configSpec.py	general.loggingLevel	logging-tools	out	Verbatim's log levels are its own (Dickson, 2026-12-29)
+setting	config/configSpec.py	general.loggingLevel	logging-tools	out	Verbatim's log levels are its own
 setting	config/configSpec.py	general.playStartAndExitSounds	own-windows		
 setting	config/configSpec.py	general.preventDisplayTurningOff	audio-themes	core	general option
 setting	config/configSpec.py	general.saveConfigurationOnExit	own-windows		

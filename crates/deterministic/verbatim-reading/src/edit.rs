@@ -335,7 +335,7 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// to 614): a lone `\r` or `\n` is a word of its own, and any other is
     /// `OffsetsTextInfo`'s (`textInfos/offsets.py` 502 to 532), its
     /// segmentation `verbatim-text`'s in place of the Uniscribe NVDA forces
-    /// (`edit.py` 170 to 172), by Dickson's ruling in `docs/parity/text.md`,
+    /// (`edit.py` 170 to 172), as ruled in `docs/parity/text.md`,
     /// "Text is segmented by Unicode's rules" ([`offsets::word_unit`]).
     /// It is computed on the line read, with no call.
     ///
@@ -385,7 +385,7 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// The character at `offset`, `OffsetsTextInfo._getCharacterOffsets`
     /// (`textInfos/offsets.py` 480 to 500) over the line read, its
     /// segmentation `verbatim-text`'s grapheme clusters in place of the
-    /// Uniscribe NVDA forces (`edit.py` 168), by Dickson's ruling in
+    /// Uniscribe NVDA forces (`edit.py` 168), as ruled in
     /// `docs/parity/text.md`, "Text is segmented by Unicode's rules"
     /// ([`offsets::character_unit`]). It is computed on the line read, with
     /// no call.

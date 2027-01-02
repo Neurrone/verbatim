@@ -51,7 +51,7 @@ use record::Options;
 use stop_key::DEFAULT_STOP_KEY;
 use target::{Selector, parse_window};
 
-/// The command line (Dickson's approved contract of 2026-11-10).
+/// The command line, an approved contract.
 #[derive(Parser)]
 #[command(
     name = "verbatim-event-record",

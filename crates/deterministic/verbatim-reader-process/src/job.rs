@@ -3,7 +3,7 @@
 //! both run: what a worker does with each message the root sends it
 //! ([`Serving::take`]), and what it tells the root of a job. The live loop
 //! keeps its channel and, as each side does, says how a panic is caught
-//! ([`Catch`]); the rules are here alone (Dickson, 2026-12-21).
+//! ([`Catch`]); the rules are here alone.
 //!
 //! Every worker runs a batch's steps and releases; the jobs only one reader gives are
 //! its role's ([`Role`]).

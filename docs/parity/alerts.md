@@ -21,7 +21,7 @@ Verbatim, with no application known that reaches this path:
 - the alert's description is what its snapshot holds, not the dialog's text NVDA's `Dialog` class gives it;
 - a help balloon raising an alert is not told apart from any other alert.
 
-**Approved** (Dickson, 2026-12-28) until [the events and objects phase](../roadmap/events-objects.md) matches NVDA.
+**Approved** until [the events and objects phase](../roadmap/events-objects.md) matches NVDA.
 
 ### A notification marked "most recent" from Voice access or a window snapped by the keyboard
 
@@ -31,7 +31,7 @@ Verbatim: not built. A rule, `allow-any-source`, only lets the notification in, 
 
 What users hear: when one marked "most recent" arrives during speech, NVDA finishes what it was saying and then says it; Verbatim stops and says it at once.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### The emoji panel as it opens, when File Explorer sends the event
 
@@ -41,4 +41,4 @@ Verbatim: not built. No rule or first hook hands one program's event to another 
 
 What users hear: NVDA announces the panel as it opens; Verbatim says nothing until the focus moves in it.
 
-**Approved** (Dickson, 2026-12-28) until [the Windows built-ins phase](../roadmap/windows-builtins.md) matches NVDA.
+**Approved** until [the Windows built-ins phase](../roadmap/windows-builtins.md) matches NVDA.

@@ -1,10 +1,10 @@
 # Changes in few files
 
-The codebase prepared so that a change which adds one thing touches few files: a property, an event, a setting, a command, a request, a rule. It comes before the rest of [rules-only extensions](rules-only-extensions.md) (Dickson, 2026-12-29).
+The codebase prepared so that a change which adds one thing touches few files: a property, an event, a setting, a command, a request, a rule. It comes before the rest of [rules-only extensions](rules-only-extensions.md).
 
 ## The cause
 
-Where one small thing crosses many layers, most of the files it changes hold nothing of it: each layer keeps its own list of the kinds of thing that pass through it, even where it only passes them on. This has four forms, and the phase removes each wherever it stands, not only for the kinds of change listed below (Dickson, 2026-12-29):
+Where one small thing crosses many layers, most of the files it changes hold nothing of it: each layer keeps its own list of the kinds of thing that pass through it, even where it only passes them on. This has four forms, and the phase removes each wherever it stands, not only for the kinds of change listed below:
 
 - **One list written again in each layer.** One declaration generates every layer's form of it.
 - **What is so of a kind, asked in a `match` far from it.** The kind's declaration answers it, once, and the compiler still asks its author.
@@ -13,14 +13,14 @@ Where one small thing crosses many layers, most of the files it changes hold not
 
 A wide change is not always this: most of a wide change's files hold its own logic and tests, and some changes, such as a new lifecycle or a trait that every saved type must have, are rightly wide once.
 
-The easy way to add a thing is then the right one, so nothing measures or polices it: no scan and no report (Dickson, 2026-12-29).
+The easy way to add a thing is then the right one, so nothing measures or polices it: no scan and no report.
 
 ## Rules
 
-- The aim is about 5 product files for a change that adds one thing, with its tests and documents reported beside them, and at most 15 files in all (Dickson, 2026-12-29). One file is not reachable, since Windows' code and the logic are in separate crates. Each file holds something of the change; none only passes it on or repeats it, and no test of something else changes.
-- A kind of change is judged by adding one, whole and working, before and after its preparation: real work of the phases to come, nearest first, with the reads, conditions, order and tests that it needs, and nothing made up (Dickson, 2026-12-29). A count made by reading alone has been wrong by three times. For a design, its data types and function signatures are compiled alone, and the files the compiler names are counted; then the tests are run, since one that states today's list or rule fails only there, and documents are added by hand.
-- A lower count never costs the architecture's invariants or the crates' boundaries: where it could fall only by bending one, the count stays, and the reason names the invariant (Dickson, 2026-12-29).
-- That nothing on the roadmap needs a kind of change yet is no reason to leave it wide, since rules and later code serve applications nobody has thought of (Dickson, 2026-12-29).
+- The aim is about 5 product files for a change that adds one thing, with its tests and documents reported beside them, and at most 15 files in all. One file is not reachable, since Windows' code and the logic are in separate crates. Each file holds something of the change; none only passes it on or repeats it, and no test of something else changes.
+- A kind of change is judged by adding one, whole and working, before and after its preparation: real work of the phases to come, nearest first, with the reads, conditions, order and tests that it needs, and nothing made up. A count made by reading alone has been wrong by three times. For a design, its data types and function signatures are compiled alone, and the files the compiler names are counted; then the tests are run, since one that states today's list or rule fails only there, and documents are added by hand.
+- A lower count never costs the architecture's invariants or the crates' boundaries: where it could fall only by bending one, the count stays, and the reason names the invariant.
+- That nothing on the roadmap needs a kind of change yet is no reason to leave it wide, since rules and later code serve applications nobody has thought of.
 - Speech, calls into applications and the messages to readers stay as they are. An invalid state stays impossible to write, and each fact has one owner.
 - A test that is changed still catches every fault its old form caught: each is listed and tried.
 
@@ -32,7 +32,7 @@ Each item lands by itself.
 
 - [x] Tests of a focus's facts start from an empty set, so that a new fact edits none of them.
 - [x] A property's row says how UI Automation reads it, and MSAA where one plain call answers.
-- [x] MSAA's texts are one read that names its text, in place of a variant for each and two copies of the list of texts (Dickson, 2026-12-29).
+- [x] MSAA's texts are one read that names its text, in place of a variant for each and two copies of the list of texts.
 - [x] What is said of a property is stated once: its words in the list of those said plainly, and its place in NVDA's order in Core. Properties said with no words of their own have a form too.
 - [x] A plain read in the real-API matrix is a row of a table, for each API, and needs no line in `matrix.txt`; mockapp's plain answers come from its fixture. Each row keeps its named tests.
 - [x] Tests of the matrix that repeat another's check are merged into it.
@@ -65,7 +65,7 @@ Each item lands by itself.
 
 ### Left as they are
 
-Dickson chose on 2026-12-30 that these repetitions stay, since each is rare or costs more to join than to repeat:
+These repetitions stay, since each is rare or costs more to join than to repeat:
 
 - A Windows call about a window or a process, named again where `verbatim-reader-live` passes it on.
 - The four stand-ins of the shell's calls (`ShellApi`), until the review phase's click, with which they become one.
@@ -77,7 +77,7 @@ Dickson chose on 2026-12-30 that these repetitions stay, since each is rare or c
 - A sample window, in the tests of the matcher and of the protocol.
 - What a UI Automation event brings, in a fact's row and in `UIA_CACHED`; a test compares them for the texts.
 
-These kinds of change stay above about 5 product files, and within 15 in all where the whole was counted, since each file holds a part that is its crate's own (Dickson, 2026-12-30): a request to Core, 7 and the files of the facts it brings; a step that reads text, 7; a behaviour that holds something of the focus, 8; an action of a scenario with its request to the test agent, 8; an event new to the protocol, about 9, by reading alone. The first fact of a control that is a number takes about 8, and makes the list that later ones join.
+These kinds of change stay above about 5 product files, and within 15 in all where the whole was counted, since each file holds a part that is its crate's own: a request to Core, 7 and the files of the facts it brings; a step that reads text, 7; a behaviour that holds something of the focus, 8; an action of a scenario with its request to the test agent, 8; an event new to the protocol, about 9, by reading alone. The first fact of a control that is a number takes about 8, and makes the list that later ones join.
 
 ## Verification
 

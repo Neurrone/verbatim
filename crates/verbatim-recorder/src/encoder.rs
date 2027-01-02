@@ -2,7 +2,7 @@
 //!
 //! Windows' own, through Media Foundation, encodes 300 seconds of speech in 1.5
 //! seconds to 8.7 of ffmpeg's on GitHub's x64 runner and in 2.7 to 22 on its ARM64
-//! one (Claude, 2026-12-24), and sounds the same (Dickson, 2026-12-24). An N
+//! one (Claude, 2026-12-24), and sounds the same. An N
 //! edition of Windows without its Media Feature Pack has none, and ffmpeg lists it
 //! there all the same, so it is asked to encode something first.
 

@@ -34,4 +34,4 @@ Verbatim: a name is read from the opened process, so a program Windows lets it n
 
 What users hear: in such a program, what the rules for that program alone correct is said uncorrected, where NVDA's application module for it still applies. By source: no such program has been heard.
 
-**Approved** (Dickson, 2027-01-01): until such a program is heard.
+**Approved**: until such a program is heard.

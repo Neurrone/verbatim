@@ -294,7 +294,7 @@ impl Recording {
     /// Ends a recording that was stopped, every other log's rest saved or sent to
     /// `dumps`: the guardian's own is saved after them there, and its recording
     /// process then told to seal. A Core that `asked` is answered once it has
-    /// ended, by a thread that waits for it (Dickson, 2026-12-22), which the
+    /// ended, by a thread that waits for it, which the
     /// guardian's exit abandons.
     /// The account is read by a call of `log`.
     pub fn seal(

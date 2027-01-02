@@ -3,7 +3,7 @@
 //! ([`Serving::take`]), and what it tells the root. Each side makes the
 //! handlers' sinks and says how a panic is caught ([`Catch`]); the rules
 //! are here alone, [`Registers`] is sealed and what is asked is opaque, so
-//! neither side can write its own (Dickson, 2026-12-21).
+//! neither side can write its own.
 //!
 //! A panic in an item tells the root `Item::RegistrationPanicked`, which
 //! ends the reader; from then on only releases are made, since the

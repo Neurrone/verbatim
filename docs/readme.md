@@ -162,5 +162,5 @@ captures and troubleshooting.
     to build, and NVDA's 39 object-tree traversals that roadmap items cite
     by site number.
   - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for the
-    [terminals phase](roadmap/terminals.md)'s reader rebuilt on NVDA's loop, with Dickson's
+    [terminals phase](roadmap/terminals.md)'s reader rebuilt on NVDA's loop, with the
     rulings on which terminal features it keeps.

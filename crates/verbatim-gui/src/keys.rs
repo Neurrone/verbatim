@@ -2,7 +2,7 @@
 //! from the key and the control that has focus, with no widget code, so
 //! the rules are tested here and the widget layer only carries them out.
 //!
-//! The rules (audit item 7, decided with Dickson on 2026-10-06):
+//! The rules (audit item 7):
 //!
 //! - Control+Tab and Control+Shift+Tab move to the next and previous
 //!   category from any control.

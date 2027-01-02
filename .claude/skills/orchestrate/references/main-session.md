@@ -13,7 +13,7 @@ Run `python -I tools/watch-builds.py <session folder>` in the background from th
 
 ## Review and land
 
-A batch is the changes that land together, such as one extension's commands or a design's steps: two or three related steps, not one, because the closing checks, the review and GitHub's run cost about the same for a batch as for a step (Dickson, 2026-12-30). The main session names each batch's steps before its first build. A step lands alone when nothing related follows it, or when the next step cannot be trusted until it is on main. An item's time is the batch's over its items.
+A batch is the changes that land together, such as one extension's commands or a design's steps: two or three related steps, not one, because the closing checks, the review and GitHub's run cost about the same for a batch as for a step. The main session names each batch's steps before its first build. A step lands alone when nothing related follows it, or when the next step cannot be trusted until it is on main. An item's time is the batch's over its items.
 
 1. Each step's builder commits in the build worktree with the tests of the crates it touched passing. The builder of the batch's last step also runs the closing checks, over the whole batch: `builder.md`'s list, `cargo xtask check` included, and the real-API matrix whole where the batch touches a reader or a rule. So failures come before the review and not at the landing, and nothing lands without them.
 2. A `reviewer` reviews the batch once, whole, as one diff against the commit it started from. A later round goes back to that reviewer. It fixes findings only in text; code and test findings go to the builder while it is fresh, or else to a new fix agent. The main session reads the findings before the builder does.

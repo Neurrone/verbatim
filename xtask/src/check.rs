@@ -26,7 +26,7 @@
 //! 2026-12-24).
 //!
 //! The tests of what only depends on them and the workspace-hack checks
-//! are left to GitHub's run (Dickson, 2026-12-24),
+//! are left to GitHub's run,
 //! because they took most of a check's four minutes.
 //!
 //! A step over some packages passes `verbatim-test-features` beside them,

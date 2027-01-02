@@ -8,7 +8,7 @@ Rules: NVDA's behaviour in [sonification](../nvda/sonification.md) and [audio](.
 
 ### Sound handling, designed with the themes
 
-How sounds are loaded, converted, kept and played is one design with the themes that need it, because a theme may bring many sound files (Dickson, 2026-12-31).
+How sounds are loaded, converted, kept and played is one design with the themes that need it, because a theme may bring many sound files.
 
 - [ ] The design: when a theme's files are read and converted to the output's rate, on which thread, how much is kept in memory, and what happens as the theme or the output device changes.
 - [ ] No sound's conversion holds up Core or speech. Today a sound is converted the first time it is played, on the thread that plays it, and again after the mixer's format changes (`crates/verbatim-audio/src/sound.rs`): about 3 ms for the start and exit sounds and 1.2 ms for the error sound in a release build, with a lock held that the other thread may wait for. NVDA leaves the conversion to Windows (`nvda/nvdaHelper/local/wasapi.cpp:287`).

@@ -12,7 +12,7 @@ What the main session does around `CLAUDE.md`'s "How work is done". Read [the br
 The main session decides, writes briefs, reads reports, lands the work and waits for GitHub. Subagents research NVDA, build and test where the piece is large enough to repay an agent's start-up reading, and review. What takes a handful of tool calls, such as a search or a few edits to documents or settings, the main session does and commits itself. The main session runs no cargo build or test except the landing's `cargo xtask check`, reads no source at length, and does not re-run what a subagent reported, because each of its turns pays for the whole conversation again.
 
 - `builder` builds, studies and designs; `reviewer` reviews. Both run on Opus.
-- Started with `model: sonnet` instead (Dickson, 2026-12-19 and 2026-12-27): large mechanical changes (renames, moving facts between files, repointing citations), a straight transcription of NVDA's source through the porting guide, and making recordings again with their comparison to main's, where a difference the brief does not list goes to the reviewer.
+- Started with `model: sonnet` instead: large mechanical changes (renames, moving facts between files, repointing citations), a straight transcription of NVDA's source through the porting guide, and making recordings again with their comparison to main's, where a difference the brief does not list goes to the reviewer.
 
 Read a parity entry, or a section of `docs/nvda/` or `docs/design/`, with `python -I tools/entry.py <file> "<name>"`: these files run to thousands of lines.
 

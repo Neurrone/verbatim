@@ -1,6 +1,6 @@
 # An announcement that interrupts, and speech that resumes
 
-Design for the item "An interrupting priority that resumes" of [review, navigation and say-all](../roadmap/review.md), where Dickson moved it on 2026-12-27. Not reviewed and not built. Written against `437775e8a`. It covers one thing: an announcement said at once while say-all reads, after which say-all goes on where it was, as NVDA's priority `NOW` does. It changes two parts of Speech (`books/dev/src/explanation/design/speech.md`), "The queue" and "The messages".
+Design for the item "An interrupting priority that resumes" of [review, navigation and say-all](../roadmap/review.md). Not reviewed and not built. Written against `437775e8a`. It covers one thing: an announcement said at once while say-all reads, after which say-all goes on where it was, as NVDA's priority `NOW` does. It changes two parts of Speech (`books/dev/src/explanation/design/speech.md`), "The queue" and "The messages".
 
 Terms: an **announcement** is an utterance said at the priority `Now`. **Ordinary** speech is every other utterance. The rest (part, place, live, dropped range, taking back) are as `speech.md` defines them.
 
@@ -81,7 +81,7 @@ NVDA does the same unless it is said.
 - **Speech is paused.** The announcement ends everything held and is heard at once, alone. Say-all is over.
 - **Shift during the announcement.** The announcement is held. Shift again goes on with it, and then the line is heard. New speech in between ends all of it.
 - **The first synthesizer is still starting.** The announcement waits at the front and is heard first, then what waited.
-- **The host crashes during the announcement.** What the host gave of it is heard, it ends as failed, and the line is then said by the next host. None of the announcement is given to a synthesizer again (Dickson, 2026-12-28).
+- **The host crashes during the announcement.** What the host gave of it is heard, it ends as failed, and the line is then said by the next host. None of the announcement is given to a synthesizer again.
 - **A key during the announcement.** Everything ends, the interrupted line with it, and say-all stops.
 - **A key just before it.** An announcement whose event arrived before the key ends unspoken, by the present rule of the latest key.
 - **A focus change during the announcement.** What the focus says is ordinary, so it waits behind the interrupted speech. A change of window cuts everything, as now.

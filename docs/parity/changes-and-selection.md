@@ -13,7 +13,7 @@ What users hear:
 - An application drops a focused UI Automation button's keyboard focus before raising a change that comes first: NVDA says "unavailable", "OK, button"; Verbatim says "OK button".
 - A change raised just after a new focus, whose tell reaches Core before that focus is committed, is spoken by Verbatim as the old focus's or an ancestor's, where NVDA, given it after its focus moved, is silent.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### A queued state change whose object left the focus's ancestry and came back
 
@@ -23,7 +23,7 @@ Verbatim (the rewrite's Core): the event finds its object again by identity in t
 
 No feature can cause it yet: it needs one that queues a state change of the focus or an ancestor, and two focus changes that run before it. A user would then hear "expanded" of a group they left and came back to, where NVDA is silent.
 
-**Approved** (Dickson, 2026-12-25).
+**Approved**.
 
 ### A state change of event ids that two ancestors have
 
@@ -63,7 +63,7 @@ Verbatim: the value is the event's own item, so that each item the user passed i
 
 What users hear: two quick arrows select A and then B before A's event is handled. NVDA says "B", "B"; Verbatim says "A", "B".
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### A focused progress bar
 
@@ -73,7 +73,7 @@ Verbatim (the rewrite's Core): neither beeps nor says a percentage, since tones 
 
 What users hear: a focused progress bar fills in silence.
 
-**Approved** (Dickson, 2026-12-28) until [the focus phase](../roadmap/focus.md) matches NVDA.
+**Approved** until [the focus phase](../roadmap/focus.md) matches NVDA.
 
 ### A program that stops answering as a control changes
 
@@ -85,7 +85,7 @@ What users hear: a program hangs as a check box is ticked, then answers. NVDA sa
 
 To be fixed by the item "Hung applications, floods and recovery as the old product had them" of [the resilience phase](../roadmap/resilience.md#the-old-products-features), which reads the control again when the program answers.
 
-**Approved** (Dickson, 2026-12-28) until that item is built.
+**Approved** until that item is built.
 
 ### A selection change told again after another change
 
@@ -98,7 +98,7 @@ What users hear: the same words in the other order. Found by reading the code; n
 
 To be matched by its item in [the text phase](../roadmap/text.md).
 
-**Approved** (Dickson, 2026-12-28) until that item is built.
+**Approved** until that item is built.
 
 ### Typing in a classic text field Verbatim cannot read yet
 
@@ -108,7 +108,7 @@ Verbatim (the rewrite's Core): says nothing of the value of any MSAA field with 
 
 What users hear: typing "hel" in such a field, NVDA says "h", "he", "hel"; Verbatim says nothing of the value.
 
-**Approved** (Dickson, 2026-12-28) until [the text phase](../roadmap/text.md) matches NVDA.
+**Approved** until [the text phase](../roadmap/text.md) matches NVDA.
 
 ### A state change of a focused UI Automation control whose type cannot be read
 
@@ -119,7 +119,7 @@ NVDA reads the focus's states by the role it already holds, so a control whose c
 
 Seen in no application; found by reading the code.
 
-**Approved** (Dickson, 2026-12-26).
+**Approved**.
 
 ### The address bar in Edge
 
@@ -130,4 +130,4 @@ Both readers read it through UI Automation. What each says of it (`address_bar`)
 - Backspace over the "q" typed next. NVDA: "q". Verbatim: nothing. Edge then refuses to compare the selection held with the one now: NVDA logs an error, whose sound a test version of NVDA plays, and Verbatim takes the two for no selection of one text, which is silent.
 - Escape. NVDA: the sound of suggestions closing, then "collapsed" (`InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205). Verbatim: "collapsed".
 
-**Approved** (Dickson, 2027-01-01): temporary, until `UIAWeb`, which has these roles ([browse mode](../roadmap/browse.md)), `NVDAObject.event_selection` and `InputFieldWithSuggestions` ([the focus phase](../roadmap/focus.md)) and `EditableText.caret_backspaceCharacter` ([text](../roadmap/text.md)) are built.
+**Approved**: temporary, until `UIAWeb`, which has these roles ([browse mode](../roadmap/browse.md)), `NVDAObject.event_selection` and `InputFieldWithSuggestions` ([the focus phase](../roadmap/focus.md)) and `EditableText.caret_backspaceCharacter` ([text](../roadmap/text.md)) are built.

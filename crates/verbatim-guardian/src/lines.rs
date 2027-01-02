@@ -1,6 +1,6 @@
 //! What the guardian records of its judging, for debugging: the facts of a
 //! Core's end, and the four contents of its `guardian` lines. No replay runs its
-//! judging, so nothing is held against them (Dickson, 2026-12-27). A run that does not
+//! judging, so nothing is held against them. A run that does not
 //! record keeps none of them, so there the guardian's text log explains an end.
 
 use std::num::{NonZeroU32, NonZeroU64};

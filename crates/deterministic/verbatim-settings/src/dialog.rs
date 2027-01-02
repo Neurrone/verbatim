@@ -82,8 +82,8 @@ pub enum ToDialog {
         /// What went wrong: nothing where there is none.
         problems: Vec<Problem>,
     },
-    /// Tell the user of this in a box, whatever windows are open (Dickson,
-    /// 2026-12-28). The GUI has the box's words.
+    /// Tell the user of this in a box, whatever windows are open.
+    /// The GUI has the box's words.
     Notice(Notice),
 }
 
@@ -233,7 +233,7 @@ pub enum Problem {
     NotRunning(SettingAt),
     /// A synthesizer or an audio device could not be used. It carries the whole
     /// change, so that what tells of it can name what was chosen after its window
-    /// has closed (Dickson, 2026-12-28).
+    /// has closed.
     CouldNotUse(Change),
     /// The settings file could not be written. What was kept is in use.
     NotSaved,

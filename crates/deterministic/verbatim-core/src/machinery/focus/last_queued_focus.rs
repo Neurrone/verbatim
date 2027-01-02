@@ -524,8 +524,8 @@ impl LastQueuedFocus {
 
     /// A focus, a foreground, a menu or a read of the focus was tried and did not
     /// join, for `why`: the user may have been elsewhere, so a later focus on the
-    /// same item is a return to it, which is said (Dickson's ruling of
-    /// 2026-11-18, ADR 0004), but for what [`Decision::leaves_repeats`] names.
+    /// same item is a return to it, which is said (ADR 0004),
+    /// but for what [`Decision::leaves_repeats`] names.
     pub(in crate::machinery) fn not_joined(&mut self, why: &Decision) {
         if !why.leaves_repeats() {
             self.end_repeats();

@@ -157,8 +157,8 @@ pub(super) fn find_end_of_line(text: &CodePoints, offset: usize) -> usize {
 ///
 /// The word stops are where `verbatim-text`'s segments start, by Unicode's
 /// word rules through ICU4X with no language known
-/// ([`verbatim_text::Segmenter::words_in`]), white space excepted: Dickson's
-/// ruling of 2026-12-19 in `docs/parity/text.md`, "Text is segmented by
+/// ([`verbatim_text::Segmenter::words_in`]), white space excepted: as
+/// ruled in `docs/parity/text.md`, "Text is segmented by
 /// Unicode's rules", in place of NVDA's Uniscribe. What the unit spans
 /// around those stops is NVDA's helper's (`calculateWordOffsets`,
 /// `nvdaHelper/local/textUtils.cpp` 112 to 157): from the last stop at or
@@ -207,7 +207,7 @@ pub(super) fn word_unit(units: &[u16], at: u32) -> Option<(u32, u32)> {
 
 /// The character around UTF-16 offset `at` of the line `units`, relative
 /// to the line: the grapheme cluster holding it, by Unicode's rules through
-/// ICU4X ([`verbatim_text::graphemes`]), Dickson's ruling of 2026-12-19 in
+/// ICU4X ([`verbatim_text::graphemes`]), as ruled in
 /// `docs/parity/text.md`, "Text is segmented by Unicode's rules", in place
 /// of NVDA's Uniscribe character stops. At or past the line's end, the one
 /// code unit at `at`, as NVDA's helper answers there

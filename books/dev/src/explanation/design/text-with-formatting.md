@@ -13,12 +13,12 @@ Only the text is spoken so far. How the controls and formatting are corrected, c
 - **Raw facts.** The formatting is what the application says, such as a size in hundredths of a point, and a control's properties are read as those of any object. The reader never corrects or words them: corrections need rules, and wording depends on the user's language, and Core has both.
 - **Two ways to read, one list.** A remote program reads a line in one crossing into the application, and goes on in another when it runs out of room. Separate calls are the fallback. Both give the same list, which the API matrix holds them to.
 
-## Decided by Dickson, 2026-12-25
+## Decisions
 
 - **The answer is sent as a flat list, "but it should be consumed as a tree by our code and extensions, if needed".** A tree sent as one would fail for a page about 60 controls deep, since the message format stops at 128 levels; types in the component model's interface language cannot be recursive; and NVDA's speech, braille and browse mode all walk the list, some of them backwards.
 - **The read with formatting is a request of its own,** and never a choice on `ReadText`. A request for a plain MSAA object's formatting, or one with the options that only terminals use, then cannot be written. A second, `ReadRangeWithFormatting`, comes with browse mode, which must read a whole link or table cell, and gives extensions the formatting of a range.
 - **Core asks for controls and formatting before it speaks them,** so that the text phase needs no new recording of Notepad. This holds only while what is asked stays as it is, because a replay fails when a call asks for anything else. If the text phase finds a fact missing, Notepad's scenarios are recorded again then.
-- **Reading with controls and formatting may cost more than a plain read.** What it adds is to be measured and reported to him; "Figures" says what was measured and what was not.
+- **Reading with controls and formatting may cost more than a plain read.** What it adds is to be measured and reported to Dickson; "Figures" says what was measured and what was not.
 - **Corrections that only Word needs belong to Word's extension,** not to this read, which tests for no application.
 
 ## How each case is represented

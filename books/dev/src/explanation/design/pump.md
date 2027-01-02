@@ -43,7 +43,7 @@ A caret key's job, once the key is sent, runs `_hasCaretMoved` (`editableText.py
 
 1. A waiting command ends the wait, and the key says nothing.
 2. Drain, without running the queue.
-3. A desktop switch drained ends the wait with no unit said, by Dickson's ruling; a waiting focus ends it as "moved, no position", and the feature reads the caret and says the unit there unless a command waits, as NVDA's `_caretScriptPostMovedHelper`.
+3. A desktop switch drained ends the wait with no unit said; a waiting focus ends it as "moved, no position", and the feature reads the caret and says the unit there unless a command waits, as NVDA's `_caretScriptPostMovedHelper`.
 4. Within 60 ms of the key, in a control whose caret events are trusted, a waiting caret or text-change event of any object ends it, the caret then read.
 5. Ask the outpost for one read: the caret compared with the starting read, which the outpost holds, the selection's far end, and the caret's line.
 6. A move ends it with this read.
@@ -52,7 +52,7 @@ A caret key's job, once the key is sent, runs `_hasCaretMoved` (`editableText.py
 
 A pass the application cannot answer finds nothing, and the loop goes on to its bound. A pass refused as hung or past its due ends the wait silently, as does the outpost's end, since the starting read dies with it. A command that joins while a pass's ask is out cancels the ask at once, and the key is silent, where NVDA waits on the call; the words are the same.
 
-Each pass costs a round trip to the outpost, which NVDA does not pay: 12 or 13 passes for a key that moves nothing in Notepad. Dickson's bound is about 1 to 2 ms a round trip; if it is exceeded the sleep between later passes is tuned, not the port dropped.
+Each pass costs a round trip to the outpost, which NVDA does not pay: 12 or 13 passes for a key that moves nothing in Notepad. The bound is about 1 to 2 ms a round trip; if it is exceeded the sleep between later passes is tuned, not the port dropped.
 
 ## Limits
 
@@ -84,7 +84,7 @@ The pipe's round trip, from Core's `send` of a request to the step that takes it
 | | The worker's job | 0.5 | 0.9 | 1.8 | 8.9 | 17.4 |
 | | Transport | 0.1 | 0.4 | 2.5 | 2.7 | 2.9 |
 
-A later pass is inside the bound to its 99th percentile. A key's first pass passes it from its 95th percentile, an overrun Dickson accepted on 2026-12-19: the first pass is sent as Notepad handles the key, and its one call waits for it.
+A later pass is inside the bound to its 99th percentile. A key's first pass passes it from its 95th percentile, an accepted overrun: the first pass is sent as Notepad handles the key, and its one call waits for it.
 
 - A key that moves the caret is found at its first pass, 3.5 to 9.1 ms after its press. A key that moves nothing makes 12 or 13 passes and is answered at the bound, P50 108.6 to 112.2 ms, at most 129.0. Up Arrow on the first line is the exception: Notepad raises a caret event, which the event test finds, 4.2 to 9.1 ms.
 - Key to first sound, 319 keys: 6.3, 30.9, 138.1, 139.9, 152.5. The P95 and above come from the third of the keys that move nothing.

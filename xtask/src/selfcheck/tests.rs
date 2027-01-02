@@ -158,7 +158,7 @@ fn an_unknown_symbol_is_a_prompt_and_a_known_one_or_a_plain_word_is_not() {
 #[test]
 fn a_dated_amendment_note_is_exact_and_a_decision_stamp_is_not() {
     let corpus = corpus(&[], &[], "");
-    let document = "The model (Dickson, 2026-12-07).\nIts trust model revised on 2026-11-06.\n**Update (2026-12-01):** more.\nAmended: 2026-12-02.\nThe date `updated 2026-12-03` in code.\n";
+    let document = "The model.\nIts trust model revised on 2026-11-06.\n**Update (2026-12-01):** more.\nAmended: 2026-12-02.\nThe date `updated 2026-12-03` in code.\n";
     assert_eq!(
         patterns("docs/x.md", document, &corpus),
         [

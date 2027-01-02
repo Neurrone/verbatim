@@ -32,8 +32,8 @@ const ENCODER_MARGIN: Duration = Duration::from_secs(5);
 /// 3 s.
 const PROCESSES_LIMIT: Duration = Duration::from_secs(5);
 
-/// How long the logs' files wait for the next look at them, from the last one's end
-/// (Dickson, 2026-12-23): Windows does not tell of a file that grows while its writer
+/// How long the logs' files wait for the next look at them, from the last one's end:
+/// Windows does not tell of a file that grows while its writer
 /// holds it open.
 pub const LOOK_EVERY: Duration = Duration::from_secs(5);
 

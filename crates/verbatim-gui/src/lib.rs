@@ -35,7 +35,7 @@
 //!
 //! # The GUI thread's rules
 //!
-//! The GUI is a thread of Core's process (Dickson), and the system's file
+//! The GUI is a thread of Core's process, and the system's file
 //! dialog will be in it, so Core loads what Windows brings with them: a file
 //! dialog's shell extensions, text fields' input methods and other programs'
 //! global hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI").
@@ -57,8 +57,8 @@
 //!   updates off (NVDA's `changes.md`, #17036). Two calls may wait here, and while
 //!   one does, Verbatim's windows are frozen and nothing else of it waits for them. The
 //!   settings dialog asks Windows for the audio devices, once in a window's life, as
-//!   its Audio page is first shown ([`ListOutputs`]), as NVDA does (Dickson,
-//!   2026-12-28). And where Windows refuses the foreground to a window of Verbatim's,
+//!   its Audio page is first shown ([`ListOutputs`]), as NVDA does.
+//!   And where Windows refuses the foreground to a window of Verbatim's,
 //!   the GUI attaches to the input of the thread that has it, which can take about two
 //!   seconds (the `foreground` module).
 //! - A modal returns its result, and its action runs afterwards, never from

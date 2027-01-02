@@ -51,7 +51,7 @@ impl Posted {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Retired {
     /// Its job panicked: it is ended, uncounted, so no number of panics
-    /// brings a reader to the abandonment limit (Dickson, 2026-12-15).
+    /// brings a reader to the abandonment limit.
     Panicked,
     /// A foreground stop's: it is abandoned to the call it is in, counted.
     Stuck,

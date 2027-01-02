@@ -11,8 +11,8 @@ Terms used here:
 
 ## What a panic ends
 
-- **In Core, a panic on any thread ends Core, and the guardian restarts it** (Dickson). Every thread of Core shares facts with the others, so none can be trusted after one has unwound part-way. Speech and the audio thread are in Core, so this holds for them too.
-- **In a reader, a panic ends only what it must** (Dickson). A reader serves an application or the desktop's focus, and ending it costs every reading it would do until its replacement is ready. "A panic in a reader", below, says what each thread does.
+- **In Core, a panic on any thread ends Core, and the guardian restarts it**. Every thread of Core shares facts with the others, so none can be trusted after one has unwound part-way. Speech and the audio thread are in Core, so this holds for them too.
+- **In a reader, a panic ends only what it must**. A reader serves an application or the desktop's focus, and ending it costs every reading it would do until its replacement is ready. "A panic in a reader", below, says what each thread does.
 - **In the guardian, a panic ends Verbatim** (Claude, 2026-12-20). Nothing on its thread is caught, because each pass of its loop moves its record of the running Core by value, so an unwind leaves no state for another pass. The job it holds then closes, which ends Core and the readers at once.
 
 Panics unwind, since aborting would make catching impossible, and one panic hook per process, installed first in `main`, decides what each does. A panic on a catching thread unwinds to its catch. On any other thread the hook carries out the process's policy and never returns, so nothing there is dropped on a thread whose rules forbid it, and nothing unwinds into code that is not Rust's. The hook's mechanism, and what it writes, is in [`panics.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-process-record/src/panics.rs); Core's path to its end is in [`core_exit.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/core_exit.rs).
@@ -23,8 +23,8 @@ A caught panic poisons no lock, since a `CheckedLock` takes a poisoned lock as i
 
 ### Starting
 
-- **wxWidgets failing to start ends Verbatim** (Dickson). Core exits with `CoreEnd::StartFailed`, which the guardian does not restart, since a toolkit that cannot start will not start on a retry.
-- **Loading the settings never panics** (Dickson), since every start reads them, the guardian's last restart included. A file that cannot be read gives the defaults, with its error logged.
+- **wxWidgets failing to start ends Verbatim**. Core exits with `CoreEnd::StartFailed`, which the guardian does not restart, since a toolkit that cannot start will not start on a retry.
+- **Loading the settings never panics**, since every start reads them, the guardian's last restart included. A file that cannot be read gives the defaults, with its error logged.
 
 ## Native crashes and fast fails
 
@@ -77,7 +77,7 @@ Core's end leaves no key down: after its unsent keys it sends the release of eac
 
 ### The hook's removal
 
-Verbatim has no watcher of its hook and never installs it again (Dickson, 2026-12-15). A removal is a documented limit, as in NVDA, whose hook thread checks nothing while it runs (`nvda/source/winInputHook.py`, `hookThreadFunc`). It is revisited once real use shows removals.
+Verbatim has no watcher of its hook and never installs it again. A removal is a documented limit, as in NVDA, whose hook thread checks nothing while it runs (`nvda/source/winInputHook.py`, `hookThreadFunc`). It is revisited once real use shows removals.
 
 The reason is that no removal could be made to happen, so nothing exists to test a check against. Measured on Windows 11 build 26300 with `LowLevelHooksTimeout` unset (Claude, 2026-12-20), a test program's hook survived a procedure that took 1.6 seconds for each of 40 keys, and a thread that stopped taking messages for 2.5 seconds around each of 40 keys, for 6 seconds around each of 8, and for 12 seconds around 10 keys at a time, 3 times. Each key that waited past the timeout went on without the hook, the next was always given to it, and removing the hook at the end succeeded. The matrix's test `system::keyboard_hook::a_procedure_past_the_time_limit_loses_that_key_alone` holds this for one such key on every push.
 
@@ -114,8 +114,8 @@ Tests make each of these ends happen on purpose, in one of three ways:
 
 ## Not built
 
-- The shutdown limit of 1 second (Dickson, 2026-11-06), which comes with outpost retirement, in [the resilience phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/resilience.md).
-- The extension hosts' containment, which will also be the synthesizers' (Dickson, 2026-12-15), in [the extension host phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md). Until then a synthesizer host has none of its own.
+- The shutdown limit of 1 second, which comes with outpost retirement, in [the resilience phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/resilience.md).
+- The extension hosts' containment, which will also be the synthesizers', in [the extension host phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md). Until then a synthesizer host has none of its own.
 - The remaining tests of this page, in [the resilience phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/resilience.md#moved-from-the-skeleton).
 
 ## Limits

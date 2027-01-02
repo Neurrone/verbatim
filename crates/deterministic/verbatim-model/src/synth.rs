@@ -310,8 +310,8 @@ pub struct Wanted {
 }
 
 /// What Core wants speech to run, whole: the one form of request for a start, a
-/// change of a setting, a change of synthesizer, and later the profiles
-/// (Dickson, 2026-12-27). Speech finds what differs from what it runs.
+/// change of a setting, a change of synthesizer, and later the profiles.
+/// Speech finds what differs from what it runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SynthRequest {
     /// The synthesizer to run.

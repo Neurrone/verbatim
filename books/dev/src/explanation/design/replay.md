@@ -10,7 +10,7 @@ The mechanisms are in the docs of [`verbatim-windows-calls`](https://github.com/
 
 The loop itself is not shared. The replay interleaves every thread of every process on one thread, so a shared loop would have to be suspended at its wait, which needs coroutines or hand-written hand-overs between threads.
 
-**Whatever the replay needs and does not compute is read from one named line.** That is the thread's next line, or one that a line names by its number or by its place on a pipe. A line that is absent is never an answer: it is a miss, or a note where the thread's log ends there. What the replay does compute is held against its line. The reason is Dickson's ruling of 2026-12-22 that a recording is made complete and never guessed around.
+**Whatever the replay needs and does not compute is read from one named line.** That is the thread's next line, or one that a line names by its number or by its place on a pipe. A line that is absent is never an answer: it is a miss, or a note where the thread's log ends there. What the replay does compute is held against its line. The reason is the rule that [a recording is made complete and never guessed around](recording.md).
 
 Neither rule may slow the live run: no line is added that makes Core, speech or another thread on the event path wait, wake or lock more than a line already does.
 
@@ -73,14 +73,14 @@ A line that the replay never used is a miss where the thread next asks, at its n
 
 ### Where a thread's log ends
 
-Each process is judged by its own log, and a thread's replay stops at its last line (Dickson, 2026-12-22). A dump's cut, a kill, a crash, a power loss and a quit under a running callback all look alike there, and nothing asks which it was. A thread that ended its loop wrote `over`, so anything more that its replay does comes before that line, and is a miss.
+Each process is judged by its own log, and a thread's replay stops at its last line. A dump's cut, a kill, a crash, a power loss and a quit under a running callback all look alike there, and nothing asks which it was. A thread that ended its loop wrote `over`, so anything more that its replay does comes before that line, and is a miss.
 
 - **A turn that stops is judged only on what it finished.** The stop drops the reducer with its open pipes and owed replies, which the live process never dropped, so what those drops tell is neither an answer nor a defect.
 - **Whether a live turn panicked is the recording's to say.** The panic may have been in code that only the live run has, so what the replay does past it is a note, up to the catch, where the thread goes on. A panic that only the replay has is a miss, or a note past the thread's last line.
 
 ## Hand-offs
 
-- **The receiver's log says what it took** (Dickson, 2026-12-22). It is given the replayed sender's version where there is one, and else the recorded content. Where a sender's turn was run and made nothing, its unused `send` line is a miss, and so is one that was made and never reached its receiver. What a worker or the registration thread took, and its replayed root never asked, is a miss too, and is not run.
+- **The receiver's log says what it took**. It is given the replayed sender's version where there is one, and else the recorded content. Where a sender's turn was run and made nothing, its unused `send` line is a miss, and so is one that was made and never reached its receiver. What a worker or the registration thread took, and its replayed root never asked, is a miss too, and is not run.
 - **A hand-off's route is on its `send` line**, and its type names it, so a type with no route cannot be handed on. One on another route than the next line's is a miss, and one with other content a departure. A job names its worker in its route, so two jobs given the wrong way round are a miss.
 - **What Core does outside its thread is a hand-off too**, written just before the act, though no thread takes it. So a launch too many is a miss.
 - **A message is matched by its place on its pipe**, and any other hand-off by its line's number. Nothing is searched for by content.
@@ -98,7 +98,7 @@ Each process is judged by its own log, and a thread's replay stops at its last l
 - **A new field of saved state**: nothing more, where its saved form is derived.
 - **A new kind of line**: the cursor's and the loader's matches do not compile until it is classed.
 
-The readers' shared bodies are plain functions on concrete types, with no more sealed traits, since Core holds most of the logic (Dickson, 2026-12-22).
+The readers' shared bodies are plain functions on concrete types, with no more sealed traits, since Core holds most of the logic.
 
 ## What may go unnoticed
 

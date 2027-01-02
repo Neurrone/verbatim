@@ -18,12 +18,12 @@ Terms used here:
 
 - **Calls are recorded below the parse.** What an answer means is decided in neutral code, which the replay runs, so a misreading is found there. Each boundary is one API trait whose every method is one call and decides nothing.
 - **An unrecorded input does not compile.** The same declaration writes the trait, what records it and what replays it, and nothing else can write an input's line.
-- **An object's release has a start and an end, as a call has**, since it can cross into the application and wait there: a `release` line as the drop begins, and a `released` line once Windows has returned. The replay passes over both, and a release with no end was cut off by its process's end or a panic (Dickson, 2026-12-31).
+- **An object's release has a start and an end, as a call has**, since it can cross into the application and wait there: a `release` line as the drop begins, and a `released` line once Windows has returned. The replay passes over both, and a release with no end was cut off by its process's end or a panic.
 - **Every hand-off is recorded whole** as it is given, and named again as its receiver takes it. Every input of a thread, its timer and its clock reads among them, has a line, so the replay derives none.
-- **A recording is made complete, never guessed around** (Dickson, 2026-12-22). Where a replay would have to search, assume or excuse, the missing fact is added to the recording.
-- **A recorded line holds what was sent**, never only that something was (Dickson, 2026-12-27).
+- **A recording is made complete, never guessed around**. Where a replay would have to search, assume or excuse, the missing fact is added to the recording.
+- **A recorded line holds what was sent**, never only that something was.
 - **Audio is not recorded.** A chunk is held as its length, format, hash and leading silence, and an audio pass as a hash and its loudest sample.
-- **The recorder has no privacy checks** (Dickson, 2026-12-04). A recording leaves nothing out, so whoever makes one clears the desktop first.
+- **The recorder has no privacy checks**. A recording leaves nothing out, so whoever makes one clears the desktop first.
 
 Within a process the lines are in one order, with the time read under the recorder's lock. Between processes the only order is the pipes': a message is received after it is sent. All processes share one clock, so sorting by time keeps both orders, except where a message is received in the microsecond it was sent; the replay lists that as a miss.
 
@@ -31,7 +31,7 @@ Extension hosts are not built; [their phase](https://github.com/Neurrone/verbati
 
 ### What is a call
 
-**A call is what something outside Verbatim decides: its answer, or how long it takes.** Every call is recorded, with its arguments, start, end and answer (Dickson, 2026-12-31). Outside is another program, a Windows service, a device, a file, the user, a process started or ended (Verbatim's children included), what Windows shares between programs (windows, hooks, the registry) and a library loaded.
+**A call is what something outside Verbatim decides: its answer, or how long it takes.** Every call is recorded, with its arguments, start, end and answer. Outside is another program, a Windows service, a device, a file, the user, a process started or ended (Verbatim's children included), what Windows shares between programs (windows, hooks, the registry) and a library loaded.
 
 **What only Verbatim's own threads, memory and handles decide is not a call.** What passes between its threads and processes is a hand-off, recorded by its content.
 
@@ -49,12 +49,12 @@ Where the edge lies (Claude, 2026-12-31):
 |---|---|---|
 | The keyboard hook's thread | A key waits for it | Core's thread: the `key` line, and the hook's start and stop |
 | The audio thread, for each pass | It has a deadline | The `pass` line, through its ring, with what the stream's clock answered and the white noise written, those of a pass with no line in the next one's, and those after the last in a `device` line as Core ends or a recording stops; opening, starting, stopping and closing a stream are calls of their own. A sound tied to no utterance, the exit sound among them, has no `pass` line: another thread plays it, on a stream of its own, and writes those calls and a `device` line where the sound began and where it ended |
-| The synthesizers' hosts | They have no recorder, since synthesizers as extensions replace them (Dickson, 2026-12-31) | Core's `speech` lines |
+| The synthesizers' hosts | They have no recorder, since synthesizers as extensions replace them | Core's `speech` lines |
 | A crashing process | The recorder's lock may be held | Its parent: the exit, the snapshot and the dump |
 | A process before its recorder exists | There is nowhere to write | Its `process` line; the guardian's start is in the text log alone |
 | The recorder, the recording process, Core's sound file of a video and the text log | A line about a line has no end | `recorder.jsonl` and the log's own end |
 
-Whether the replay runs the code round a call is a separate question. Code that decides or interprets is replayed (Dickson, 2026-12-31), the clipboard's thread among it (Dickson, 2026-12-31); a call that no replayed code makes is in an `api!` list marked `passed`, and its lines start with `outside`. The clipboard's text is recorded up to the limit its reader asks with, and files copied to it are not in a recording (Dickson, 2026-12-31).
+Whether the replay runs the code round a call is a separate question. Code that decides or interprets is replayed, the clipboard's thread among it; a call that no replayed code makes is in an `api!` list marked `passed`, and its lines start with `outside`. The clipboard's text is recorded up to the limit its reader asks with, and files copied to it are not in a recording.
 
 The compiler keeps the rule: the live function of a call on a `passed` list, of the clipboard or of the modules' files is private to the crate that owns the call, which gives it only with a recorder, and no other crate can name the recorder that writes nothing. So are the live types of `verbatim-core-live` and `verbatim-reader-live`, the doors through which Core's shell and speech's reach Windows and what runs a reader's process, `verbatim-reader-shell`, reaches applications: another crate is given one inside `Recorded` alone, by a constructor that takes the recorder, and cannot take it out. A recorder that writes nothing is for tests, behind the feature `test-support`. No product crate may turn that on (`xtask/src/tiers/features.rs`), and Clippy builds the programs without it, so product code that asks for one does not compile. Clippy also refuses, in Core's shell, speech's and the guardian, `std::process::Command::new` and the functions of `std::fs` that their `clippy.toml` lists.
 
@@ -89,7 +89,7 @@ Core says the level at each of its starts, before the focus: "Recording enabled"
 
 **The runner's markers.** A scenario's runner marks each step before it sends the step's input, so a recording says which step its speech belongs to. Sealing puts the markers on Verbatim's clock.
 
-**Extra files.** Crash dumps and the video lie beside the database, which lists them, so that a recording is shared whole (Dickson, 2026-12-21). The database loads and replays without them.
+**Extra files.** Crash dumps and the video lie beside the database, which lists them, so that a recording is shared whole. The database loads and replays without them.
 
 **Versions.** The code reads one version of the format, and has no fallback for an older recording or dump. When a change raises it, the committed recordings are converted where every new value follows from the old ones, and are otherwise made again. `VERSION`, in `verbatim-recording-line`, says what raises it. A user's recording is opened with the tools of the commit its header names.
 
@@ -99,7 +99,7 @@ Core says the level at each of its starts, before the focus: "Recording enabled"
 
 ### Following the logs
 
-The recording process saves the logs into the database as they grow, so that a stop has little left to do. It looks every 5 seconds, an exception to the rule on timed wakes: a wake for each write would come ten times a second from every process (Dickson, 2026-12-23).
+The recording process saves the logs into the database as they grow, so that a stop has little left to do. It looks every 5 seconds, an exception to the rule on timed wakes: a wake for each write would come ten times a second from every process.
 
 - No writer waits for it, but who stops a recording or quits does, so it runs at normal priority: below normal, a busy machine kept it from hearing of the stop for seconds.
 - It judges nothing and never reads past a stop, so a log followed and one read at once at the end give the same database.
@@ -121,7 +121,7 @@ Each Core of a recording, as after a restart, is replayed by itself with its rea
 
 ### What is compared, and what is not
 
-**What replayed code decides is compared. What other code did is recorded for debugging and never fails a replay**, since a replay could only judge the old run by it (Dickson, 2026-12-27). It is tested where it runs, and `cargo xtask recording open` lists what it tells of a fault. Beside Windows, the applications and Verbatim's Windows-only code, these are not run again:
+**What replayed code decides is compared. What other code did is recorded for debugging and never fails a replay**, since a replay could only judge the old run by it. It is tested where it runs, and `cargo xtask recording open` lists what it tells of a fault. Beside Windows, the applications and Verbatim's Windows-only code, these are not run again:
 
 - The guardian: its judging, its restarts and its dumps.
 - Core's exit, and whether Windows ended a child. That Core asked for the child's end is compared.
@@ -134,7 +134,7 @@ Each Core of a recording, as after a restart, is replayed by itself with its rea
 
 A miss or a difference of speech or sound always fails. A departure fails a scenario's recording, and any that this build made; for what another build made it is listed, since the code may have been changed on purpose.
 
-- **A new command never breaks an older recording unless its key is pressed** (Dickson, 2026-12-27). Another table of keys is a note that names each gesture and each field of the configuration that differs; a key decided otherwise is a miss.
+- **A new command never breaks an older recording unless its key is pressed**. Another table of keys is a note that names each gesture and each field of the configuration that differs; a key decided otherwise is a miss.
 - **Other content in the same place** goes on to its receiver, so a reader's changed answer is tested through to Core's speech.
 - **An added, dropped or reordered hand-off** is a miss. The replay invents no place for an added one, and gives the receiver of a dropped one the recorded content.
 - **A key or a message lost** before a later one that was taken is a miss. One that may have waited still as the log ended is a note.

@@ -87,7 +87,7 @@ audio-awake-seconds-explained = Raise this if the first words are cut off after 
 audio-skip-effects = Skip audio &effects
 audio-skip-effects-explained = Stops effects like an equaliser from applying to Verbatim's audio. May reduce latency on some devices.
 # The boxes after a change of the output device. That of a device that could not be
-# opened says that the original choice remains (Dickson, 2026-12-28).
+# opened says that the original choice remains.
 audio-device-error-title = Audio Device Error
 audio-device-not-opened = Switching to another output device failed, because the audio device could not be opened. The original choice remains.
 audio-device-still-changing = The output device could not be changed, because an earlier change of it has not ended.

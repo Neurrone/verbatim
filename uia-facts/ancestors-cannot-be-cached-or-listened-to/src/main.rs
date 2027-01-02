@@ -207,7 +207,7 @@ fn provider(args: &Args, report: &mut Report) {
     }
 }
 
-/// Dickson's design: a tree view (node 1, of control type `TreeView`)
+/// The design: a tree view (node 1, of control type `TreeView`)
 /// whose item, node 5, has the keyboard focus; registrations on the
 /// focused item with NVDA's scope, Verbatim's and the ancestors alone; the
 /// tree view's name change raised through

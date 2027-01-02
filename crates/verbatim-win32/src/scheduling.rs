@@ -1,6 +1,5 @@
 //! How Verbatim's processes and its latency-critical threads ask to be
-//! scheduled, under whatever power plan the machine has (Dickson's decision
-//! of 2026-10-08).
+//! scheduled, under whatever power plan the machine has.
 //!
 //! - The threads that only move messages as an event crosses processes run
 //!   at a raised priority ([`prioritize_current_thread`]), so a thread made

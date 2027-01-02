@@ -196,7 +196,7 @@ event = "use-inner-window"
 # eventHandler.py 506 to 515. Tool tips and input method candidates are heard to appear, also from a program not in
 # front. A window with none of these names is not heard to appear at all. Core still takes the event only for the
 # window's content or an object the program numbers itself, as NVDA does (IAccessibleHandler/__init__.py 898 to 908).
-# NVDA's names of Internet Explorer's notices and the old Skype's are left out: neither is supported (Dickson, 2026-12-30).
+# NVDA's names of Internet Explorer's notices and the old Skype's are left out: neither is supported.
 [[event-rules]]
 id = "notices-are-heard-to-appear"
 backend = "msaa"

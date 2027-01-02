@@ -39,7 +39,7 @@ Each ancestor gets a number as it enters the ancestry, and keeps it while later 
 
 `Foreground` (`machinery/focus/foreground_object.rs`) holds NVDA's foreground object, `api.getForegroundObject()`, not the window Windows has in front. Only the commit's foreground steps write it, when the new focus's difference level is at most 1 (`eventHandler.py` 402 to 413): read the object in front, store it, then cut speech as `event_foreground` does. Where that object cannot be read, the outermost ancestor is the foreground object, as in NVDA, and both records hold its one entry. The commit's stale-speech judge keeps the foreground object's speech, as `isForegroundObject` does.
 
-A foreground the drain chooses joins as a focus on its window's object, as NVDA queues `gainFocus` on it, and is dropped as it joins when a UI Automation focus inside the window was told while its object was read: that focus says the window's title itself (Dickson, 2026-12-17). Every object NVDA builds and queues as `gainFocus` reads, before the join, only what its judgements need, and reads its ancestry at its job's turn, so a focus queued while it waited is never judged against an ancestry read before.
+A foreground the drain chooses joins as a focus on its window's object, as NVDA queues `gainFocus` on it, and is dropped as it joins when a UI Automation focus inside the window was told while its object was read: that focus says the window's title itself. Every object NVDA builds and queues as `gainFocus` reads, before the join, only what its judgements need, and reads its ancestry at its job's turn, so a focus queued while it waited is never judged against an ancestry read before.
 
 ## Focus speech
 
@@ -57,7 +57,7 @@ An MSAA control's changes reach Core as WinEvents, each with a window, object an
 
 ## The desktop switch
 
-A desktop switch is drained in its place among the MSAA events and runs at the front of the queue. Its job (`machinery/focus/desktop.rs`) ports `processDesktopSwitchWinEvent` (`IAccessibleHandler/__init__.py` 791 to 813): the switch away cuts speech and says "Secure Desktop"; the return reads the object with the focus 200 ms later, as NVDA's `callLater(200, ...)`, a second return within that time replacing the first. One drained during a caret key's wait ends the wait with no unit said, by Dickson's ruling.
+A desktop switch is drained in its place among the MSAA events and runs at the front of the queue. Its job (`machinery/focus/desktop.rs`) ports `processDesktopSwitchWinEvent` (`IAccessibleHandler/__init__.py` 791 to 813): the switch away cuts speech and says "Secure Desktop"; the return reads the object with the focus 200 ms later, as NVDA's `callLater(200, ...)`, a second return within that time replacing the first. One drained during a caret key's wait ends the wait with no unit said.
 
 ## The startup focus
 

@@ -11,10 +11,10 @@ Each entry is a `###` heading in one of the files below, and gives:
 - **NVDA:** what NVDA says or does, citing its pinned source under `nvda/source/` by file and line, or a capture already made.
 - **Verbatim:** what Verbatim says or does instead, with the reason, and the sequence a user hears where the two differ in speech.
 - **Its status**, in bold, for the entry or for each case in it:
-  - **Approved** (Dickson, date): Dickson chose or approved the difference.
+  - **Approved**: Dickson chose or approved the difference.
   - **Pending**: the difference is built, or chosen by Claude, and waits for Dickson to approve or reverse it. The entry says who chose it and when, "(Claude, date)", or that no decision is recorded.
 
-A difference no one decided is pending, never approved. When Dickson rules, the status changes to his ruling with its date; when he reverses a difference, the code is changed to match NVDA and the entry is deleted.
+A difference no one decided is pending, never approved. When Dickson rules, the status changes to his ruling; when he reverses a difference, the code is changed to match NVDA and the entry is deleted.
 
 Differences in how Verbatim is built rather than in what users hear, such as one process per application, the focus listener, sandboxed extensions and a late display model, are decisions of record in [Architecture](../../books/dev/src/explanation/architecture.md), not entries here.
 

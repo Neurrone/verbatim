@@ -2,7 +2,7 @@
 
 How a recording gets from a process's memory into files, and how one starts and stops while Verbatim runs. [Recording and replay](recording.md) says what is recorded and how it replays; the decisions, with the options weighed, are in [ADR 0009](../../reference/adr/0009-recording-and-replay.md). The code is `verbatim_recording::copying`, `verbatim_recording::load::load_frames`, `verbatim_process_record::recording::copier`, `verbatim_core_shell_logic::recording` and `crates/verbatim-guardian/src/recording.rs`.
 
-Every process writes its lines only to its ring, by the same code, recording or not. While it records, one background thread appends the ring's bytes to a file. **No writer waits for that thread, wakes it or shares a lock with it**, so neither it nor a stuck disk can delay a key, an event or speech (Dickson, 2026-12-22). Where the ring overwrites what was not yet copied, the recording ends in that process, and says so.
+Every process writes its lines only to its ring, by the same code, recording or not. While it records, one background thread appends the ring's bytes to a file. **No writer waits for that thread, wakes it or shares a lock with it**, so neither it nor a stuck disk can delay a key, an event or speech. Where the ring overwrites what was not yet copied, the recording ends in that process, and says so.
 
 Terms used here:
 
@@ -34,7 +34,7 @@ What this cannot catch is a `send` lost at the very end of a cut log, or between
 
 ## The copier
 
-- **It looks every 100 ms**, counted from the end of its last look. That is what a crash loses with nobody left to save the ring. A writer never wakes it, since a wake took up to 12.4 ms on the writer's thread, so its ten wakes a second while recording are an exception to the rule on timed wakes (Dickson, 2026-12-22).
+- **It looks every 100 ms**, counted from the end of its last look. That is what a crash loses with nobody left to save the ring. A writer never wakes it, since a wake took up to 12.4 ms on the writer's thread, so its ten wakes a second while recording are an exception to the rule on timed wakes.
 - **It runs at normal priority.** The threads that take keys and events, and Core's, run above it, so it takes no processor from them; below normal, a busy machine would starve it until the ring fills.
 - **A checked read.** It reads at most 1 MiB, then loads how far writers have reserved. Only what cannot have been overwritten meanwhile is written to the file. The memory orders are in `crates/verbatim-recording/src/writing/ring/words.rs`.
 - **It ends** at an overrun, or when its file cannot be made or written, with the reason. The missing bytes never come back, so no writer has to say anything, and the loader finds the break in the frames' numbers.
@@ -65,13 +65,13 @@ Core asks the guardian, which makes the folder and starts the recording process.
 
 A stop always ends the recording. A rest that cannot be saved holds nothing up: its log is cut where its file ends, and the answer names it. A stuck disk delays the answer and nothing else. A reader's copier may append past its rest, which is no part of the log; one that hung goes on writing to a deleted file, which fails nothing.
 
-**A Core that ends during a stop** does not leave the next one recording (Dickson, 2026-12-22). The guardian acts on Core's `StopRecording` where it read one, and otherwise looks for `core-….stop` once the generation is gone, before it starts the next Core. That look has 1 second (`STOP_LOOK_LIMIT`), since speech waits for it. A Core that ended before its own rest was whole had stopped nothing, and the recording goes on.
+**A Core that ends during a stop** does not leave the next one recording. The guardian acts on Core's `StopRecording` where it read one, and otherwise looks for `core-….stop` once the generation is gone, before it starts the next Core. That look has 1 second (`STOP_LOOK_LIMIT`), since speech waits for it. A Core that ended before its own rest was whole had stopped nothing, and the recording goes on.
 
 ### What the user hears
 
 - **At a stop that was asked for**: "Saving recording", then "Recording saved", "Recording saved, but part of it is missing" or "Recording could not be saved". A log that holds all its process wrote, but nowhere to start a replay, is named to the client and is no missing part: the guardian's answer tells the two apart (`Named`, Claude, 2026-12-23).
 - **At an early end**: "Recording stopped" at once, then what came of it.
-- **At the user's exit**, by the menu or the control request `Quit`, during a recording that was asked for: Core stops it as a request would, with the same words, goes on reading what the user does, and quits once the last of them was spoken, or cut short by a key as any speech may be. After 10 seconds it says "The recording is still being saved" and quits, and the recording process, which outlives it, finishes. A second exit quits at once. An exit while a client's stop is under way waits for that stop (Dickson, 2026-12-23).
+- **At the user's exit**, by the menu or the control request `Quit`, during a recording that was asked for: Core stops it as a request would, with the same words, goes on reading what the user does, and quits once the last of them was spoken, or cut short by a key as any speech may be. After 10 seconds it says "The recording is still being saved" and quits, and the recording process, which outlives it, finishes. A second exit quits at once. An exit while a client's stop is under way waits for that stop.
 - **At any other quit**, nothing, and nothing waits: during a recording Verbatim was launched to make, whose quit is part of what it records; while a recording is still starting, which is withdrawn; and at a replacement by a new Verbatim, a close that Windows asks for, a crash and Windows' shutdown. A folder that holds `recording.sqlite` is saved.
 
 The words themselves get 10 seconds too, so that speech that never ends cannot hold the quit. Both waits are one timer of Core's reducer, asked for by its shell. A Core that crashes meanwhile ends the recording as at any stop, and is started again though the user asked to exit.
@@ -82,14 +82,14 @@ A Core started again after a crash takes the recording that goes on for one it w
 
 After any end of a child, clean or not, its parent saves its rest: Core a reader's, the guardian Core's.
 
-- **A reader waits for its copier as it ends**, at most 1 second (`COPIED_WITHIN`) and only while it records, once its work is over and its last line written, since nobody is left to save the ring of a crashed Core's reader. So a recording in which Core crashed replays as a whole (Dickson, 2026-12-21 and 2026-12-22).
+- **A reader waits for its copier as it ends**, at most 1 second (`COPIED_WITHIN`) and only while it records, once its work is over and its last line written, since nobody is left to save the ring of a crashed Core's reader. So a recording in which Core crashed replays as a whole.
 - **A reader killed or crashed whose Core died before it saved its rest** loses about 100 ms of lines, and its log is short.
 - **At a quit**, Core saves each reader's rest within the 2 seconds it already has (`EXIT_LIMIT`). The guardian saves Core's and its own, which its copier, still running, first looks once more for, for at most half a second (`COPIED_WITHIN`), so that its file is there however soon it leaves, unless the disk holds the copier for longer. It waits at most 1 second for them, which can delay only a launch that replaces a running Verbatim.
 - **The guardian's death** ends every process, and Windows' shutdown is the same. Each log loses about 100 ms, and the recording process seals the rest.
 - **The recording process's death** leaves the copying going on, and `--finalize` works afterwards, whatever the process had already saved into its database's part.
 - **A panicking copier** ends its process, or in the guardian its own thread, by the rules of [containment](containment.md); the parent saves the rest.
 
-**A stuck disk delays speech after a crash**, which Dickson accepted (2026-12-22). Windows ends a process only once its pending I/O is done or cancelled ([`TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)), and a write waiting for a disk may be neither. When Core is stuck, the next one starts after about 6 s: 2 to exit after its crash, 2 once ended, and 2 once its job is ended. When only a reader is stuck and Core has crashed, it is 23 s: the 21 its generation has to end (`SHUTDOWN_LIMIT`), and 2 once that is ended. If Core lives, only that reader is late, by about as long.
+**A stuck disk delays speech after a crash**, which is accepted. Windows ends a process only once its pending I/O is done or cancelled ([`TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)), and a write waiting for a disk may be neither. When Core is stuck, the next one starts after about 6 s: 2 to exit after its crash, 2 once ended, and 2 once its job is ended. When only a reader is stuck and Core has crashed, it is 23 s: the 21 its generation has to end (`SHUTDOWN_LIMIT`), and 2 once that is ended. If Core lives, only that reader is late, by about as long.
 
 ## The messages
 
@@ -110,7 +110,7 @@ Core names a folder that the guardian writes into, which any program of the same
 - *A stop*: on, the guardian's rest is saved and the sealing handed over, then off. With none running, the answer says so.
 - *Core ends*: preparing, its request is withdrawn; on, a stop it had begun is finished, or else the next Core records.
 
-**Sealing is no state.** A thread made for one stop waits for the recording process, reads its account and answers (Dickson, 2026-12-22). So the guardian is off as soon as a stop is handed over, and can take a new start while an old recording seals: the two share no folder, process or copier.
+**Sealing is no state.** A thread made for one stop waits for the recording process, reads its account and answers. So the guardian is off as soon as a stop is handed over, and can take a new start while an old recording seals: the two share no folder, process or copier.
 
 ## Limits
 

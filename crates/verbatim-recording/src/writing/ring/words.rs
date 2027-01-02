@@ -1,7 +1,7 @@
 //! The ring's words: the one module of hand-written concurrency, a seqlock
 //! over the frames and single-writer words over the panic slots, the named
-//! exception to CLAUDE.md's "no hand-written concurrency" (Dickson,
-//! 2026-12-20). Every load and store of a ring's words is here; the rest of
+//! exception to CLAUDE.md's "no hand-written concurrency".
+//! Every load and store of a ring's words is here; the rest of
 //! [`crate::ring`] works on plain values.
 //!
 //! The writer, under the ring's lock, writes a frame in three ordered

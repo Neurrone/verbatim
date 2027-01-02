@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Each decision is Dickson's, 2026-12-24, unless marked as Claude's.
+Accepted, 2026-12-24. Claude's decisions are marked.
 
 ## The problem
 

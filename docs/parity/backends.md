@@ -42,7 +42,7 @@ Verbatim: the event's element is in the focus listener's process and cannot cros
 
 What users hear: an element inside a larger window that neither read gives, as when the focus has moved on before the first, is announced from the listener's read without its text, and its caret keys are not spoken. Review and navigation start from the nearest ancestor found, where NVDA's start from the element.
 
-**Approved** (Dickson, 2026-12-28) until [the focus phase](../roadmap/focus.md) builds that search. An element a real program still hides from it, being in no tree, comes back to Dickson as an entry of its own.
+**Approved** until [the focus phase](../roadmap/focus.md) builds that search. An element a real program still hides from it, being in no tree, comes back to Dickson as an entry of its own.
 
 ### A focus whose ancestors take longer than 11 seconds
 
@@ -50,9 +50,9 @@ NVDA reads a focus's ancestors until they meet the previous focus's chain. Its w
 
 Verbatim, in the rewrite's Core: reads them the same way, but every request the focus's job makes before it commits the focus shares one due time, 11 seconds from the job's first (`HANDLING_DEADLINE`). Past it the job is given up and the focus is not committed. What is read after the commit is described in [the focus announcement](focus-announcement.md), "Dialog text, which NVDA reads on entering a dialog".
 
-What users hear: when the ancestors take longer, nothing of that focus. NVDA announces the focus late, when its calls answer or when its watchdog cancels only calls for an MSAA parent, whose ancestors it then lacks. It says nothing when the call cancelled is one that it does not catch. Nothing is said until [the recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications) is built (Dickson, 2027-01-01).
+What users hear: when the ancestors take longer, nothing of that focus. NVDA announces the focus late, when its calls answer or when its watchdog cancels only calls for an MSAA parent, whose ancestors it then lacks. It says nothing when the call cancelled is one that it does not catch. Nothing is said until [the recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications) is built.
 
-**Approved** (Dickson, 2026-12-16; with this text, 2027-01-02).
+**Approved**.
 
 ### Two UIA events of one element in one flush
 
@@ -87,13 +87,13 @@ Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/d
 - An application that does not answer in time is asked nothing more, so the walk ends there. NVDA takes UI Automation's time-out as any failure, and goes on by window. What users hear: the containers read before it, and not those above.
 - An MSAA parent that names no window is left out, and the walk goes on by window. NVDA first takes the window at the parent's location on the screen (`nvda/source/NVDAObjects/IAccessible/__init__.py` 813 to 819), so it can say that parent; but where another window covers that place, it takes the wrong one. To be built when a real program shows NVDA saying something useful by it.
 - A window above read through UI Automation whose own element cannot be fetched ends the walk. NVDA's call for it is unguarded (`nvda/source/NVDAObjects/UIA/__init__.py` 1554 to 1557), so the focus event fails before anything is said. What users hear: the focus and the containers below that window, where NVDA says nothing.
-- A walk that fails in another call than one for a parent, as when a window's object cannot be fetched to compare with (`Finder::met`, `crates/deterministic/verbatim-reading/src/node.rs`), loses the containers it had read. NVDA compares with objects it holds and goes on. What users hear: the focus without its containers, which the next focus there can say. **Approved** for now (Dickson, 2027-01-02).
+- A walk that fails in another call than one for a parent, as when a window's object cannot be fetched to compare with (`Finder::met`, `crates/deterministic/verbatim-reading/src/node.rs`), loses the containers it had read. NVDA compares with objects it holds and goes on. What users hear: the focus without its containers, which the next focus there can say. **Approved** for now.
 
 However a walk fails, a focus in a child window of the window that held the last one is no change of window, so older speech that is still current goes on and the window in front is not read again. NVDA is the same: going on by window, its walk meets the last focus's ancestors above the desktop (`nvda/source/api.py` 111 to 147, `nvda/source/eventHandler.py` 402 to 413). For a control of the top-level window itself, the desktop is next in both, and older speech is stopped.
 
 No capture shows these.
 
-**Approved** (Dickson, 2026-12-27), but for the one approved apart, above.
+**Approved**, but for the one approved apart, above.
 
 ### An edit field whose parent does not answer
 
@@ -108,7 +108,7 @@ Verbatim does the same for a parent that fails at once (`in_named_combo_box`, `c
 
 Verbatim says nothing in the first case because its time for the focus has passed, as "A focus whose ancestors take longer than 11 seconds" has it. Going on by window would change only what the abandoned worker asks, which nobody hears.
 
-**Approved** (Dickson, 2027-01-02), since a hung application is asked nothing more and nothing heard would change. Both sides are read in the source and not heard.
+**Approved**, since a hung application is asked nothing more and nothing heard would change. Both sides are read in the source and not heard.
 
 ### Which correction wins, and which hooks a refusal stops
 
@@ -118,7 +118,7 @@ Verbatim: not built. The more specific module will win: an extension installed f
 
 What users hear: with no extension installed, no difference. With two that correct the same property, NVDA says the global plugin's text and Verbatim the application extension's.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.
 
 ### Class names wrapped by Windows Forms or ATL
 
@@ -128,4 +128,4 @@ Verbatim: the rules `windows-forms-class` and `atl-class` also unwrap a name wit
 
 What users hear: a control with such a name is read by NVDA as a plain window and by Verbatim as its inner class. No program with one is known. [The rules of extensions](../design/extension-rules.md), "Wrapped class names", has the comparison.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved**.

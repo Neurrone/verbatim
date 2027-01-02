@@ -68,7 +68,7 @@ Three judges say whether a setting can have a value (`SettingAt::judge`, `crates
 
 ### What a Try does
 
-A try is laid over the file and never saved. Speech is asked for the file's values with the tries and steps in their place, always as one whole request (Dickson, 2026-12-27), and its answer to the newest request answers the newest try and settles every earlier one. The control then shows the value that runs. A try with a problem is answered at once.
+A try is laid over the file and never saved. Speech is asked for the file's values with the tries and steps in their place, always as one whole request, and its answer to the newest request answers the newest try and settles every earlier one. The control then shows the value that runs. A try with a problem is answered at once.
 
 **The last act on a setting decides.** A step of the ring ends a try of the same setting, so OK and Cancel leave the step, as NVDA's do. A try ends a step not yet answered, which goes unsaved.
 
@@ -133,7 +133,7 @@ How a request and its answer work in speech is in [Speech](speech.md), "The mess
 - A command asks for the value, then says it, so the words are heard with it.
 - Of the values stepped to, Core holds the newest alone, and saves it only where the answer gives it. One refused, clamped or dropped is logged, and the file keeps the user's, also where an earlier step then runs.
 - A value that differs and was not asked for is never saved. It may be one that a restart dropped, of which Core is not told, and saving it would replace the user's. The first driver that changes another setting with the voice needs the reducer to tell Core which values moved.
-- Before a synthesizer runs, and in a switch, there is no setting to change, and the ring's keys say and do nothing (Dickson, 2026-12-27).
+- Before a synthesizer runs, and in a switch, there is no setting to change, and the ring's keys say and do nothing.
 
 ### Another synthesizer
 
@@ -194,7 +194,7 @@ A save takes the saver about 1.5 ms at the median and 2.3 ms at the worst, of 20
 - A voice that OneCore no longer has is accepted and saved, since its driver checks against the list it read at its start. Words then fail until another voice is asked for or a host starts again, which refuses it.
 - A value that a host accepts, and then crashes at as it speaks, is saved too, and given again at each start.
 - If a driver hangs as a device opens, the Keep is not answered and no other device can be chosen until Verbatim starts again, and a failed save of what else that Keep named is told to nobody. While Windows is slow to list the devices, Verbatim's windows are frozen.
-- A command pressed while the keyboard layout is being changed may be lost (Dickson, 2026-12-28). Where the new layout gives its gesture another command, that one runs (Claude, 2026-12-28); no gesture has two such commands yet. The hook judged the key by the old table, and Core finds its command by the new settings. NVDA runs the old layout's.
+- A command pressed while the keyboard layout is being changed may be lost. Where the new layout gives its gesture another command, that one runs (Claude, 2026-12-28); no gesture has two such commands yet. The hook judged the key by the old table, and Core finds its command by the new settings. NVDA runs the old layout's.
 - A settings file that was moved to the backup is told of to nobody where Verbatim quits or Core ends before a synthesizer runs, since the next start finds the defaults. The log has it.
 - A hand edit while Verbatim runs is overwritten by the next save, and a key Verbatim does not know is dropped by it. The file has no schema version.
 - A write that fails is not tried again until the next change, Keep or save command.

@@ -199,8 +199,7 @@ pub(super) enum Own {
 
 /// A line of the calling thread's as it is before the lock is taken: its text
 /// is made, and is freed once the lock is let go, so that a thread that loses the
-/// processor while it does either keeps no other thread's line waiting
-/// (Dickson, 2026-12-22).
+/// processor while it does either keeps no other thread's line waiting.
 pub(super) enum Ready {
     /// All but its time, of the thread with this number.
     Numbered(ThreadNo, Untimed),

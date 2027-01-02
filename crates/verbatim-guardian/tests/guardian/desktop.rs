@@ -95,7 +95,7 @@ macro_rules! made_on_own_desktop {
 static DESKTOPS: AtomicUsize = AtomicUsize::new(0);
 
 /// How long the child may run before it is ended and the test fails: a
-/// test's own limit, which is at most 10 seconds (Dickson, 2026-12-22).
+/// test's own limit, which is at most 10 seconds.
 const CHILD_BOUND: Duration = Duration::from_secs(10);
 
 /// How long after its start the child's own waits all end ([`deadline`]),

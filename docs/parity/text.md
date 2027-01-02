@@ -16,7 +16,7 @@ NVDA takes the caret event a control raises within its wait as evidence wherever
 
 Verbatim:
 
-- Core's caret wait takes NVDA's event rule in every text field: a caret or text-change event of any object waiting in Core's queue within 60 ms of the key is its effect, the system caret's events of a classic edit control or MSAA text, which the focus listener hears, included. Otherwise each pass, one request to the outpost, checks the caret: the position, the characters either side of the caret, or the selection must change, and after Delete or Control+Delete the word at the caret, compared once 30 ms have passed since the pass, as NVDA compares it for its delete script. The selection and the characters either side of the caret count as evidence in UI Automation fields, classic edit controls and MSAA text alike, read in each pass's request, where NVDA, comparing only the caret's bookmark, says a key that changes only them at its bound (`editableText.py` 134, 151 to 163 and 192). **Approved** (Dickson, 2026-12-09). For Backspace and Delete, alone or with Control, the caret's line differing from the line at the key's starting read is an effect too, since deleting one of a run of the same character, such as a password field's mask, need not change the caret's neighbours. **Approved**.
+- Core's caret wait takes NVDA's event rule in every text field: a caret or text-change event of any object waiting in Core's queue within 60 ms of the key is its effect, the system caret's events of a classic edit control or MSAA text, which the focus listener hears, included. Otherwise each pass, one request to the outpost, checks the caret: the position, the characters either side of the caret, or the selection must change, and after Delete or Control+Delete the word at the caret, compared once 30 ms have passed since the pass, as NVDA compares it for its delete script. The selection and the characters either side of the caret count as evidence in UI Automation fields, classic edit controls and MSAA text alike, read in each pass's request, where NVDA, comparing only the caret's bookmark, says a key that changes only them at its bound (`editableText.py` 134, 151 to 163 and 192). **Approved**. For Backspace and Delete, alone or with Control, the caret's line differing from the line at the key's starting read is an effect too, since deleting one of a run of the same character, such as a password field's mask, need not change the caret's neighbours. **Approved**.
 
 ### A classic edit control's failed reads
 
@@ -95,7 +95,7 @@ NVDA cuts a key's speech on the queue its events run on (`inputCore.py` 584 to 6
 
 Verbatim's words of a changed selection belong to the newest key, no modifier, that had gone to the application before the read's answer, in both kinds of text, so a change that only this read saw is heard. A modifier alone changes nothing and still cuts them, and so does a key the application has not had: a caret key still held, a key behind it, or a Verbatim command's. Limit: a key that had gone but whose effect the read did not see yet, such as the Tab of Alt+Tab, does not cut them either; only the window's own change does.
 
-**Approved** (Dickson, 2026-12-30).
+**Approved**.
 
 ### Which changes of a selection are told
 
@@ -103,7 +103,7 @@ NVDA compares a classic edit's offsets with those at the last caret event of any
 
 Verbatim compares within one focus, so it says the selection in the second field. It reads the first selection just before the focus is spoken, so a selection made between the two is spoken. A change of the text told after the caret read's answer comes too late for general words: the words name the parts, and the next change has the general ones. The selection last read is held by its program's reader, so when that is lost and another finds the focus again, the first change after it is silent and the ones after it are told, where NVDA, which has no such process, tells the first too. So is a focus found once its program answers. Both hold also when a rule had silenced the focus. In Word, consoles and terminals nothing is said until their phases.
 
-**Approved** (Dickson, 2026-12-30).
+**Approved**.
 
 ### A caret key pressed over a typed selection
 
@@ -111,7 +111,7 @@ In a classic edit control, with "x" typed over a selection and Right Arrow press
 
 Verbatim says "selection removed" and then the character, since an event's job runs no other job.
 
-**Approved** (Dickson, 2026-12-30).
+**Approved**.
 
 ### The system caret beside other caret events
 
@@ -127,7 +127,7 @@ NVDA's read of a focus whose text has a pattern but cannot be read at all raises
 
 Verbatim speaks its name and role, and nothing in place of its line until its caret is next reported. The error sound is to go with them ([the focus phase](../roadmap/focus.md)).
 
-**Approved** (Dickson, 2026-12-30).
+**Approved**.
 
 ### A line whose controls cannot all be read
 
@@ -137,13 +137,13 @@ A spoken line of a UI Automation text is read together with its controls and for
 - **An empty control comes first or last** in a line. NVDA reads the text before it without moving on (line 984): "abc", an empty control, "def" is said as "abc", then "abcdef".
 - **The program answers one stretch of text twice** as a line is split by its formatting. NVDA stops there and loses the rest (`nvda/source/UIAHandler/utils.py:147`).
 
-**Approved** (Dickson, 2026-12-30): the text is on the screen.
+**Approved**: the text is on the screen.
 
 ### A line of a program that answers slowly
 
 NVDA reads a line's controls and formatting for as long as the program takes. Verbatim stops reading them once half of the time that its request may take has gone, about 5.5 seconds, and says the line without the rest of them.
 
-**Approved** (Dickson, 2026-12-30): the line is then heard and not lost.
+**Approved**: the line is then heard and not lost.
 
 ### Direction marks in names and values
 
@@ -161,7 +161,7 @@ Verbatim: not built. The rule `acrobat-field-is-editable` will make these fields
 
 What users hear: selecting text with Shift and the arrows is silent in NVDA. Verbatim says the text and "selected".
 
-**Approved** (Dickson, 2026-12-30).
+**Approved**.
 
 ### A character that Unicode normalization changes
 
@@ -169,7 +169,7 @@ NVDA spells the character at the caret normalized to its compatibility form and 
 
 Verbatim spells a character written as several code points as the one it normalizes to, raised when it is a capital, and says only "é". One written as a single code point is given to the synthesizer as it is, so "ª" is "superscript a" with eSpeak NG, and "①" is not heard, as the next entry says. Both NVDA settings are on the roadmap ([speech text processing](../roadmap/speech-text.md)).
 
-**Approved** (Dickson, 2026-12-27), temporary: until those settings are built.
+**Approved**, temporary: until those settings are built.
 
 ### A character that is neither a letter nor a digit, and has no name
 
@@ -179,7 +179,7 @@ Verbatim has only a letter or a digit spelt, and gives any other character as te
 
 What users hear with eSpeak NG at a character that neither reader names: an ideograph and a Hangul syllable are spelt in both. At "『", "symbol 3 0 0 E" in NVDA and nothing in Verbatim. The same goes for "①", which NVDA normalizes first, and for a zero-width joiner on its own. A combining accent on its own is named by eSpeak NG either way.
 
-**Approved** (Dickson, 2026-12-27).
+**Approved**.
 
 ### A line break reached by a character key
 
@@ -187,7 +187,7 @@ NVDA names the character under the caret, and forces Uniscribe for a classic edi
 
 Verbatim takes the carriage return and its line feed as one character ("Text is segmented by Unicode's rules"), which has no name of its own, and says "blank" (`text_box_keys`). So a line with text sounds empty at its end. The roadmap has line breaks named again ([text and editing](../roadmap/text.md), "line breaks named").
 
-**Approved** (Dickson, 2026-12-25), temporary: until line breaks are named again ([text and editing](../roadmap/text.md), "Re-add: Text and editing as the old product had them").
+**Approved**, temporary: until line breaks are named again ([text and editing](../roadmap/text.md), "Re-add: Text and editing as the old product had them").
 
 ### Delete and typed characters over a selection
 
@@ -195,7 +195,7 @@ NVDA says the character now at the caret after Delete (`editableText.py` 329 to 
 
 Verbatim says "selection removed" alone for both (`selecting_text`), since neither the Delete key's speech nor the typed character's is built. Both are on the roadmap (`EditableText.caret_deleteCharacter` in [text](../roadmap/text.md), and `EditableTextBase.event_typedCharacter` in [keys](../roadmap/keys.md)).
 
-**Approved** (Dickson, 2026-12-25), temporary: until `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter` are built.
+**Approved**, temporary: until `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter` are built.
 
 ### A line break inside a selection's text
 
@@ -203,12 +203,12 @@ NVDA's speech holds the carriage return and line feed of a selection over two li
 
 Verbatim makes the same two spaces before its speech is recorded, so Control+A over "x" and "second line" is written as "x  second line selected" where NVDA's is "x\r\nsecond line selected" (`selecting_text`). The two sound the same.
 
-**Approved** (Dickson, 2026-12-25).
+**Approved**.
 
 ### Links in a line and at the caret
 
 NVDA says that text is a link as the caret or a line enters it, that the link leads to the same page, and that the caret left it (`speech/speech.py` 2560 to 2583; `controlTypes/state.py` 212). In a web page's editable text in Edge, "the first link and more" with "first link" a link to the same page: the line is "the same page link first link and more", its word "first" is "same page link first", and "and" after the link is "out of link and".
 
-Verbatim says the text alone: "the first link and more", "first" and "and" (`web_page_lines`). By Dickson's decision link words are not spoken until the text phase, which builds the speech of a text's controls ([text](../roadmap/text.md)).
+Verbatim says the text alone: "the first link and more", "first" and "and" (`web_page_lines`). Link words are not spoken until the text phase, which builds the speech of a text's controls ([text](../roadmap/text.md)).
 
-**Approved** (Dickson, 2026-12-25), temporary: until controls are spoken as they are entered and left ([text and editing](../roadmap/text.md), "A control spoken as it is entered and left").
+**Approved**, temporary: until controls are spoken as they are entered and left ([text and editing](../roadmap/text.md), "A control spoken as it is entered and left").

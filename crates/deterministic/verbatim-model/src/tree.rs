@@ -24,7 +24,7 @@ macro_rules! roles {
         /// from [`Role::Heading`] to [`Role::RedundantObject`] yet. A role is written
         /// by its name in recordings and files, so a new one may stand anywhere.
         ///
-        /// Of NVDA's 156 roles 20 stay out (Dickson, 2026-12-25), since rule files can
+        /// Of NVDA's 156 roles 20 stay out, since rule files can
         /// use the name of every role here: 12 name a text's formatting, which no
         /// control has, six are the headings by level, one is a table's header group,
         /// and one is a second "menu".

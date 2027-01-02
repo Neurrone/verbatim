@@ -1,6 +1,6 @@
 # The porting guide
 
-How each NVDA pattern is written in Verbatim's rewrite, so that every agent porting NVDA behaviour writes it the same way. Read this page and the parts your item touches before writing any code. The decisions behind the rules, with their reasons, are in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md); the names used in the code sketches are the code's ("Sketch conventions", below). Each rule is Dickson's (2026-12-03) unless marked "(Claude, 2026-12-03)" or dated otherwise.
+How each NVDA pattern is written in Verbatim's rewrite, so that every agent porting NVDA behaviour writes it the same way. Read this page and the parts your item touches before writing any code. The decisions behind the rules, with their reasons, are in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md); the names used in the code sketches are the code's ("Sketch conventions", below). Claude's rules are marked "(Claude, <date>)".
 
 The guide is the rewrite's translation guide. A wrong output that a rule here produced is fixed here as well as in the code.
 

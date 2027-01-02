@@ -8,7 +8,7 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
 
 ## The work
 
-- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [system](../parity/system.md) on configuration profiles, shown to him with what each reader says (Dickson, 2026-12-27).
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [system](../parity/system.md) on configuration profiles, shown to him with what each reader says.
 
 ### Own work
 
