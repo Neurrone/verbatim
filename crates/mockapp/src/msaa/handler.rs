@@ -325,11 +325,12 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .focused;
-        // No node focused yet defaults to the root, matching MSAA
-        // convention: a container with no focused descendant reports
-        // itself.
-        let target = focused.unwrap_or(0);
+            .focus_within(call.index);
+        // `VT_EMPTY` unless the object or one within it has the focus
+        // (https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-iaccessible-get_accfocus).
+        let Some(target) = focused else {
+            return Ok(VARIANT::default());
+        };
         if target == call.index {
             return Ok(self_variant());
         }

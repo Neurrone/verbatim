@@ -264,6 +264,13 @@ impl Tree {
         Ok(index)
     }
 
+    /// The node with the focus, if it is node `index` or below it.
+    pub(crate) fn focus_within(&self, index: usize) -> Option<usize> {
+        let parent = |&node: &usize| self.nodes[node].parent;
+        self.focused
+            .filter(|&focused| std::iter::successors(Some(focused), parent).any(|at| at == index))
+    }
+
     /// Node `id` dies where it stands, its parent still listing it
     /// (`disconnect`). The root cannot die.
     pub(crate) fn disconnect(&mut self, id: &str) -> Result<(), String> {

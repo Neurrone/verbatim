@@ -10,7 +10,8 @@ use crate::common::{
     until_unfocused, values,
 };
 
-/// mockapp's list names its focused child, or itself; Windows' list view, tree
+/// mockapp's list names its focused child, or itself, and nothing while another list has
+/// the focus; Windows' list view, tree
 /// view and list box name their focused item only while they have the keyboard
 /// focus and their window is in front; and an item holds nothing.
 #[test]
@@ -25,6 +26,8 @@ fn value() {
     assert_eq!(inside(app.window(), 1), [flag(false)]);
     app.apply("focus one");
     assert_eq!(inside(app.window(), 1), [flag(true)]);
+    app.apply("focus three");
+    assert_eq!(inside(app.window(), 1), [flag(false)]);
     let list = app.native("SysListView32");
     assert_eq!(inside(list, 0), [flag(false)]);
     assert_eq!(inside(list, 2), [flag(false)]);
