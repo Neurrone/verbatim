@@ -38,6 +38,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows_core::Interface;
 
+use crate::hits::Node;
 use crate::stdin::TreeCommand;
 use crate::tree::SharedTree;
 
@@ -46,9 +47,8 @@ pub(crate) use handler::{ChildProvider, RootProvider};
 /// The root's provider, as a fragment.
 pub(crate) fn root_fragment(tree: SharedTree, hwnd: HWND) -> IRawElementProviderFragment {
     RootProvider {
-        tree,
+        node: Node::of_uia(tree, 0),
         hwnd,
-        index: 0,
     }
     .into()
 }
@@ -472,5 +472,153 @@ fn role_to_control_type(role: Role) -> i32 {
         | Role::TableFooter
         | Role::RedundantObject
         | Role::Unknown => UIA_PaneControlTypeId.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use windows::Win32::Foundation::S_OK;
+    use windows::Win32::UI::Accessibility::{
+        IDragProvider, IDropTargetProvider, IExpandCollapseProvider, IGridItemProvider,
+        IGridProvider, IInvokeProvider, ILegacyIAccessibleProvider, IRangeValueProvider,
+        ISelectionItemProvider, ISelectionProvider, ISelectionProvider2, ITableItemProvider,
+        ITableProvider, ITextProvider2, IToggleProvider, IValueProvider, UIA_DragPatternId,
+        UIA_DropTargetPatternId, UIA_E_ELEMENTNOTAVAILABLE, UIA_ExpandCollapsePatternId,
+        UIA_GridItemPatternId, UIA_GridPatternId, UIA_InvokePatternId,
+        UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID, UIA_RangeValuePatternId,
+        UIA_SelectionItemPatternId, UIA_SelectionPattern2Id, UIA_SelectionPatternId,
+        UIA_TableItemPatternId, UIA_TablePatternId, UIA_TextPattern2Id, UIA_TogglePatternId,
+        UIA_ValuePatternId,
+    };
+    use windows::core::HRESULT;
+
+    use super::*;
+
+    /// How a call ended; a null answer is `S_OK`.
+    fn code<T>(answer: windows::core::Result<T>) -> HRESULT {
+        answer.map_or_else(|error| error.code(), |_| S_OK)
+    }
+
+    /// Two calls or more on each object that a client can hold of a node, one of
+    /// them, where the object has one, a call that reads nothing of the node: none
+    /// fails before `disconnect`, and each does after, as on a node that is gone.
+    #[test]
+    #[expect(
+        unsafe_code,
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "raw COM calls on this test's own objects"
+    )]
+    fn every_object_held_of_a_gone_node_fails() {
+        let fixture = r#"{"id": "root", "role": "window", "children": [
+            {"id": "check", "role": "check_box", "value": "on", "default_action": "press",
+             "states": ["collapsed", "selectable", "dragging", "multi_selectable"],
+             "text": "abc", "legacy": {"state": 1, "description": "old"},
+             "cell": {"grid": "grid", "row": 0, "column": 0, "row_headers": ["head"]}},
+            {"id": "list", "role": "list"},
+            {"id": "bar", "role": "progress_bar", "value": "3"},
+            {"id": "head", "role": "static_text"},
+            {"id": "grid", "role": "pane"}
+        ]}"#;
+        let fixture = crate::fixture::parse(fixture).expect("the fixture parses");
+        let tree = Arc::new(Mutex::new(crate::tree::Tree::build(fixture)));
+        let of = |id: &str, pattern: UIA_PATTERN_ID| {
+            let index = tree.lock().unwrap().index_of(id).expect("a node");
+            let node = simple(&props::provider_for(tree.clone(), HWND::default(), index));
+            // SAFETY: a live provider.
+            unsafe { node.expect("a provider").GetPatternProvider(pattern) }.expect("the pattern")
+        };
+        macro_rules! held {
+            ($id:literal, $pattern:ident, $interface:ident) => {
+                of($id, $pattern)
+                    .cast::<$interface>()
+                    .expect("its interface")
+            };
+        }
+        let value = held!("check", UIA_ValuePatternId, IValueProvider);
+        let toggle = held!("check", UIA_TogglePatternId, IToggleProvider);
+        let expand = held!(
+            "check",
+            UIA_ExpandCollapsePatternId,
+            IExpandCollapseProvider
+        );
+        let invoke = held!("check", UIA_InvokePatternId, IInvokeProvider);
+        let item = held!("check", UIA_SelectionItemPatternId, ISelectionItemProvider);
+        let many = held!("check", UIA_SelectionPatternId, ISelectionProvider);
+        let legacy = held!(
+            "check",
+            UIA_LegacyIAccessiblePatternId,
+            ILegacyIAccessibleProvider
+        );
+        let drag = held!("check", UIA_DragPatternId, IDragProvider);
+        let drop = held!("check", UIA_DropTargetPatternId, IDropTargetProvider);
+        let cell = held!("check", UIA_GridItemPatternId, IGridItemProvider);
+        let headed = held!("check", UIA_TableItemPatternId, ITableItemProvider);
+        let text = held!("check", UIA_TextPattern2Id, ITextProvider2);
+        let list = held!("list", UIA_SelectionPattern2Id, ISelectionProvider2);
+        let bar = held!("bar", UIA_RangeValuePatternId, IRangeValueProvider);
+        let table = held!("grid", UIA_TablePatternId, ITableProvider);
+        let grid = held!("grid", UIA_GridPatternId, IGridProvider);
+        // SAFETY: a live provider, as below.
+        let range = unsafe { text.DocumentRange() }.expect("the text's range");
+        // SAFETY: live objects of this thread's own, and a local that outlives the call.
+        // What they answer is left to leak.
+        let calls = || unsafe {
+            let mut active = windows_core::BOOL::default();
+            [
+                ("value", code(value.Value())),
+                ("value, read-only", code(value.IsReadOnly())),
+                ("toggle", code(toggle.ToggleState())),
+                ("expand", code(expand.ExpandCollapseState())),
+                ("expand, collapse", code(expand.Collapse())),
+                ("invoke", code(invoke.Invoke())),
+                ("item", code(item.IsSelected())),
+                ("item, container", code(item.SelectionContainer())),
+                ("many", code(many.GetSelection())),
+                ("many, required", code(many.IsSelectionRequired())),
+                ("legacy", code(legacy.State())),
+                ("legacy, name", code(legacy.Name())),
+                ("drag", code(drag.IsGrabbed())),
+                ("drag, items", code(drag.GetGrabbedItems())),
+                ("drop", code(drop.DropTargetEffect())),
+                ("drop, effects", code(drop.DropTargetEffects())),
+                ("cell", code(cell.Row())),
+                ("cell, grid", code(cell.ContainingGrid())),
+                ("headed", code(headed.GetRowHeaderItems())),
+                ("headed, columns", code(headed.GetColumnHeaderItems())),
+                ("text", code(text.GetSelection())),
+                ("text, visible", code(text.GetVisibleRanges())),
+                ("text, document", code(text.DocumentRange())),
+                ("text, caret", code(text.GetCaretRange(&raw mut active))),
+                (
+                    "text, point",
+                    code(
+                        text.RangeFromPoint(windows::Win32::UI::Accessibility::UiaPoint::default()),
+                    ),
+                ),
+                ("range, clone", code(range.Clone())),
+                ("range, compare", code(range.Compare(&range))),
+                ("range, scroll", code(range.ScrollIntoView(true))),
+                ("range, add", code(range.AddToSelection())),
+                ("list", code(list.ItemCount())),
+                ("list, first", code(list.FirstSelectedItem())),
+                ("bar", code(bar.Value())),
+                ("bar, maximum", code(bar.Maximum())),
+                ("table", code(table.RowOrColumnMajor())),
+                ("table, headers", code(table.GetRowHeaders())),
+                ("grid", code(grid.RowCount())),
+                ("grid, item", code(grid.GetItem(0, 0))),
+            ]
+        };
+        for (what, ended) in calls() {
+            assert!(ended == S_OK, "{what}: {ended:?}");
+        }
+        for id in ["check", "list", "bar", "grid"] {
+            tree.lock().unwrap().disconnect(id).expect("it goes");
+        }
+        for (what, ended) in calls() {
+            assert_eq!(ended.0, UIA_E_ELEMENTNOTAVAILABLE.cast_signed(), "{what}");
+        }
     }
 }

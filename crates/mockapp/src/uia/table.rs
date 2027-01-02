@@ -19,53 +19,44 @@ use windows::core::{IUnknown, Result as WinResult};
 use windows_core::{Error, implement};
 
 use super::props;
-use crate::tree::SharedTree;
+use crate::hits::{Call, Node};
+use crate::tree::{NodeData, SharedTree};
 
 /// The provider of `pattern_id` for `index`, none when it is neither pattern or
 /// the node has it not.
 pub(super) fn pattern_for(
+    node: &Node,
     tree: &SharedTree,
     hwnd: HWND,
     index: usize,
     pattern_id: UIA_PATTERN_ID,
 ) -> Option<IUnknown> {
-    let (rows, columns, table, counted) = {
+    let (headed, table) = {
         let guard = tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let node = &guard.nodes[index];
-        (
-            node.row_headers.clone(),
-            node.column_headers.clone(),
-            node.table,
-            counts(&guard.nodes, index),
-        )
+        let headed = !(node.row_headers.is_empty() && node.column_headers.is_empty());
+        (headed, node.table)
     };
     if table && (pattern_id == UIA_TablePatternId || pattern_id == UIA_GridPatternId) {
-        return Some(
-            TableProvider {
-                rows: counted.0,
-                columns: counted.1,
-            }
-            .into(),
-        );
+        return Some(TableProvider { node: node.clone() }.into());
     }
-    let headed = !(rows.is_empty() && columns.is_empty());
     (pattern_id == UIA_TableItemPatternId && headed).then(|| {
-        let tree = tree.clone();
         TableItemProvider {
-            tree,
+            node: node.clone(),
             hwnd,
-            rows,
-            columns,
         }
         .into()
     })
 }
 
-/// How many rows and columns the cells of the grid `grid` reach.
-fn counts(nodes: &[crate::tree::NodeData], grid: usize) -> (u32, u32) {
-    let cells = nodes.iter().filter_map(|node| node.cell);
+/// How many rows and columns the cells of the call's grid reach.
+fn counts(&Call { tree, index: grid }: &Call<'_>) -> (u32, u32) {
+    let guard = tree
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let cells = guard.nodes.iter().filter_map(|node| node.cell);
     cells
         .filter(|cell| cell.grid == grid)
         .fold((0, 0), |(rows, columns), cell| {
@@ -81,48 +72,65 @@ fn counts(nodes: &[crate::tree::NodeData], grid: usize) -> (u32, u32) {
 /// node gives the `Grid` pattern too.
 #[implement(ITableProvider, IGridProvider, Agile = false)]
 struct TableProvider {
-    rows: u32,
-    columns: u32,
+    node: Node,
 }
 
 impl ITableProvider_Impl for TableProvider_Impl {
     fn GetRowHeaders(&self) -> WinResult<*mut SAFEARRAY> {
+        self.node.plain_call()?;
         Ok(std::ptr::null_mut())
     }
     fn GetColumnHeaders(&self) -> WinResult<*mut SAFEARRAY> {
+        self.node.plain_call()?;
         Ok(std::ptr::null_mut())
     }
     fn RowOrColumnMajor(&self) -> WinResult<RowOrColumnMajor> {
+        self.node.plain_call()?;
         Ok(RowOrColumnMajor_RowMajor)
     }
 }
 
 impl IGridProvider_Impl for TableProvider_Impl {
     fn GetItem(&self, _row: i32, _column: i32) -> WinResult<IRawElementProviderSimple> {
+        self.node.plain_call()?;
         Err(Error::empty())
     }
     fn RowCount(&self) -> WinResult<i32> {
-        Ok(i32::try_from(self.rows).unwrap_or(i32::MAX))
+        let call = self.node.plain_call()?;
+        Ok(i32::try_from(counts(&call).0).unwrap_or(i32::MAX))
     }
     fn ColumnCount(&self) -> WinResult<i32> {
-        Ok(i32::try_from(self.columns).unwrap_or(i32::MAX))
+        let call = self.node.plain_call()?;
+        Ok(i32::try_from(counts(&call).1).unwrap_or(i32::MAX))
     }
 }
 
 /// A table's cell, with its headers.
 #[implement(ITableItemProvider, Agile = false)]
 struct TableItemProvider {
-    tree: SharedTree,
+    node: Node,
     hwnd: HWND,
-    rows: Vec<usize>,
-    columns: Vec<usize>,
+}
+
+impl TableItemProvider_Impl {
+    /// The array of the headers that `of` gives of the call's node.
+    fn headers(&self, call: &Call<'_>, of: impl FnOnce(&NodeData) -> Vec<usize>) -> *mut SAFEARRAY {
+        let headers = of(&call
+            .tree
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .nodes[call.index]);
+        props::children_array(call.tree, self.hwnd, &headers)
+    }
 }
 
 impl ITableItemProvider_Impl for TableItemProvider_Impl {
     fn GetRowHeaderItems(&self) -> WinResult<*mut SAFEARRAY> {
-        Ok(props::children_array(&self.tree, self.hwnd, &self.rows))
+        let call = self.node.plain_call()?;
+        Ok(self.headers(&call, |node| node.row_headers.clone()))
     }
     fn GetColumnHeaderItems(&self) -> WinResult<*mut SAFEARRAY> {
-        Ok(props::children_array(&self.tree, self.hwnd, &self.columns))
+        let call = self.node.plain_call()?;
+        Ok(self.headers(&call, |node| node.column_headers.clone()))
     }
 }

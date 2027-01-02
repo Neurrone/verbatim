@@ -21,7 +21,7 @@ use windows_core::IUnknown;
 
 use super::formats_of;
 use super::range::TextRange;
-use crate::tree::SharedTree;
+use crate::hits::{Call, Node};
 
 /// The language every range reports: English (United States).
 const EN_US: i32 = 0x0409;
@@ -144,9 +144,9 @@ fn color(
 /// font size, the underline, strikethrough, and bullet styles, the
 /// background color, the link, and whether the node is read-only; `None` for any other attribute.
 pub(super) fn styled(
-    tree: &SharedTree,
+    node: &Node,
+    &Call { tree, index }: &Call<'_>,
     hwnd: HWND,
-    index: usize,
     attribute: UIA_TEXTATTRIBUTE_ID,
     (start, end): (usize, usize),
 ) -> Option<WinResult<VARIANT>> {
@@ -206,9 +206,8 @@ pub(super) fn styled(
                     Some(Some(number)) => {
                         let (from, to) = links[number];
                         let target: ITextRangeProvider = TextRange {
-                            tree: tree.clone(),
+                            node: node.clone(),
                             hwnd,
-                            index,
                             start: Cell::new(from),
                             end: Cell::new(to),
                             miss: None,

@@ -22,13 +22,13 @@ use windows::Win32::UI::Accessibility::{
     NavigateDirection_NextSibling, NavigateDirection_Parent, NavigateDirection_PreviousSibling,
     ToggleState, ToggleState_Indeterminate, ToggleState_On, UIA_AccessKeyPropertyId,
     UIA_AnnotationTypesPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_ControllerForPropertyId, UIA_E_ELEMENTNOTAVAILABLE,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FullDescriptionPropertyId,
-    UIA_GridItemColumnPropertyId, UIA_GridItemColumnSpanPropertyId, UIA_GridItemRowPropertyId,
-    UIA_GridItemRowSpanPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId,
-    UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId, UIA_IsEnabledPropertyId,
-    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsGridItemPatternAvailablePropertyId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_ControllerForPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_FullDescriptionPropertyId, UIA_GridItemColumnPropertyId, UIA_GridItemColumnSpanPropertyId,
+    UIA_GridItemRowPropertyId, UIA_GridItemRowSpanPropertyId, UIA_HasKeyboardFocusPropertyId,
+    UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
+    UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_IsGridItemPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
     UIA_LevelPropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
     UIA_PositionInSetPropertyId, UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId,
@@ -40,6 +40,7 @@ use windows_core::Error;
 
 use super::{ChildProvider, role_to_control_type};
 use crate::fixture::Answer;
+use crate::hits::Node;
 use crate::tree::SharedTree;
 
 /// Builds the provider for `index`: the root gets a [`RootProvider`](super::handler::RootProvider),
@@ -52,7 +53,11 @@ pub(super) fn provider_for(
     if index == 0 {
         super::root_fragment(tree, hwnd)
     } else {
-        ChildProvider { tree, hwnd, index }.into()
+        ChildProvider {
+            node: Node::of_uia(tree, index),
+            hwnd,
+        }
+        .into()
     }
 }
 
@@ -534,22 +539,6 @@ pub(super) fn navigate(
     target
         .map(|target_index| provider_for(tree.clone(), hwnd, target_index))
         .ok_or_else(Error::empty)
-}
-
-/// Fails as UIA's element-not-available error when node `index` has
-/// died (`disconnect`), as every call on a gone element does.
-pub(super) fn alive(tree: &SharedTree, index: usize) -> WinResult<()> {
-    let dead = tree
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .nodes[index]
-        .dead;
-    if dead {
-        return Err(Error::from(windows::core::HRESULT(
-            UIA_E_ELEMENTNOTAVAILABLE.cast_signed(),
-        )));
-    }
-    Ok(())
 }
 
 /// The node's runtime id, made from its index, which no other node

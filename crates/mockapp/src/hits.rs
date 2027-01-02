@@ -1,6 +1,9 @@
-//! Where a provider call starts, in each method that calls [`hit`] first, which
-//! not all do: the table, range value and drag providers', and most of the grid
-//! item and legacy pattern providers', are neither slowed nor held. The `slow`
+//! Where a provider call starts. An object that a client holds keeps its node as a
+//! [`Node`], which gives the tree to a call that has begun alone, and begins none on a
+//! node that is gone (`disconnect`). Most methods begin with [`Node::call`]. The table,
+//! range value, drag and `IAccessible2` objects', and most of the grid item and
+//! legacy pattern objects', begin with [`Node::plain_call`], and are neither slowed
+//! nor held. The `slow`
 //! command's delay is applied here, each call answered that much later ([`set_delay`]); and
 //! the `hold` command's hold: the next call, or the next message a client
 //! sends the edit control, announces itself as `held <method>` and waits
@@ -12,8 +15,71 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 
 use serde::Deserialize;
+use windows::Win32::Foundation::RPC_E_DISCONNECTED;
+use windows::Win32::UI::Accessibility::UIA_E_ELEMENTNOTAVAILABLE;
+use windows::core::{HRESULT, Result as WinResult};
 
 use crate::stdin::TreeCommand;
+use crate::tree::SharedTree;
+
+/// A node, as an object that a client holds keeps it.
+#[derive(Clone)]
+pub(crate) struct Node {
+    tree: SharedTree,
+    index: usize,
+    /// How a call on it fails once it is gone.
+    gone: HRESULT,
+}
+
+/// A call that has begun on a node that is there.
+pub(crate) struct Call<'a> {
+    pub(crate) tree: &'a SharedTree,
+    /// The node's index in the tree.
+    pub(crate) index: usize,
+}
+
+impl Node {
+    /// The node `index`, as UI Automation's objects keep it.
+    pub(crate) fn of_uia(tree: SharedTree, index: usize) -> Self {
+        Self {
+            tree,
+            index,
+            gone: HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed()),
+        }
+    }
+
+    /// The node `index`, as MSAA's objects keep it.
+    pub(crate) fn of_msaa(tree: SharedTree, index: usize) -> Self {
+        Self {
+            tree,
+            index,
+            gone: RPC_E_DISCONNECTED,
+        }
+    }
+
+    /// Begins a call to `method` ([`hit`]), which fails on a node that is gone by then.
+    pub(crate) fn call(&self, method: Method) -> WinResult<Call<'_>> {
+        hit(method);
+        self.plain_call()
+    }
+
+    /// Begins a call that no command slows, holds or waits for.
+    pub(crate) fn plain_call(&self) -> WinResult<Call<'_>> {
+        let dead = self
+            .tree
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .nodes[self.index]
+            .dead;
+        if dead {
+            return Err(self.gone.into());
+        }
+        Ok(Call {
+            tree: &self.tree,
+            index: self.index,
+        })
+    }
+}
 
 /// A provider method, named as its interface names it, which a held call
 /// is announced by.
@@ -191,7 +257,7 @@ static DELAY_MS: AtomicU64 = AtomicU64::new(0);
 /// `held <method>` on stdout and waits until `release`, so a test knows a
 /// client's call is in progress and decides when it ends. What [`run_in`]
 /// left for the method is done first.
-pub(crate) fn hit(method: Method) {
+fn hit(method: Method) {
     let left = LEFT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -206,6 +272,11 @@ pub(crate) fn hit(method: Method) {
     if delay > 0 {
         std::thread::sleep(std::time::Duration::from_millis(delay));
     }
+}
+
+/// Starts a client's `WM_GETOBJECT`, which asks the window and no node.
+pub(crate) fn window_asked() {
+    hit(Method::GetObject);
 }
 
 /// What is left to do in a provider call.

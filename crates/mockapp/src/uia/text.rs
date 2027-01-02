@@ -84,8 +84,8 @@
 //! address bar while the text there changes (seen in Edge 159, 2026-12-31). A test
 //! can have a text give one answer at fault ([`crate::tree::Fault`]).
 //!
-//! Every provider method that does anything begins with a hit ([`crate::hits`]),
-//! so a test can slow or hold it.
+//! Every provider method that does anything begins with a call to its node
+//! ([`crate::hits::Node::call`]), so a test can slow or hold it.
 
 #![allow(
     clippy::inline_always,
@@ -111,7 +111,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Result as WinResult;
 use windows_core::{Error, IUnknown, implement};
 
-use crate::hits::{self, Method};
+use crate::hits::{Call, Method, Node};
 use crate::tree::{Fault, Formats, SharedTree, Tree};
 
 use range::{TextRange, range_array, units};
@@ -119,47 +119,46 @@ use range::{TextRange, range_array, units};
 /// The text pattern of the node at `index`.
 #[implement(ITextProvider2, ITextProvider, Agile = false)]
 pub(super) struct TextProvider {
-    pub(super) tree: SharedTree,
-    pub(super) hwnd: HWND,
-    pub(super) index: usize,
+    node: Node,
+    hwnd: HWND,
 }
 
 impl TextProvider {
     fn range(&self, start: usize, end: usize) -> ITextRangeProvider {
         TextRange {
-            tree: self.tree.clone(),
+            node: self.node.clone(),
             hwnd: self.hwnd,
-            index: self.index,
             start: Cell::new(start),
             end: Cell::new(end),
             miss: None,
         }
         .into()
     }
+}
 
-    fn selection(&self) -> (usize, usize) {
-        let guard = self
-            .tree
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.nodes[self.index].selection
-    }
+/// The text's selection, or its caret twice.
+fn selection(call: &Call<'_>) -> (usize, usize) {
+    let guard = call
+        .tree
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.nodes[call.index].selection
+}
 
-    /// Whether `TextPattern2`'s caret is the selection's end
-    /// (`caret <id> <start> <end> end`).
-    fn caret_at_end(&self) -> bool {
-        let guard = self
-            .tree
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.nodes[self.index].caret_at_end
-    }
+/// Whether `TextPattern2`'s caret is the selection's end
+/// (`caret <id> <start> <end> end`).
+fn caret_at_end(call: &Call<'_>) -> bool {
+    let guard = call
+        .tree
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.nodes[call.index].caret_at_end
 }
 
 impl ITextProvider_Impl for TextProvider_Impl {
     fn GetSelection(&self) -> WinResult<*mut SAFEARRAY> {
-        hits::hit(Method::TextGetSelection);
-        let formats = formats_of(&self.tree, self.index);
+        let call = self.node.call(Method::TextGetSelection)?;
+        let formats = formats_of(call.tree, call.index);
         if formats.fault == Some(Fault::NullSelection) {
             return Ok(std::ptr::null_mut());
         }
@@ -167,16 +166,16 @@ impl ITextProvider_Impl for TextProvider_Impl {
             // SAFETY: an empty `VT_UNKNOWN` vector.
             return Ok(unsafe { super::props::filled_vector(VT_UNKNOWN, &[]) });
         }
-        let (start, end) = self.selection();
+        let (start, end) = selection(&call);
         Ok(range_array(&[self.range(start, end)]))
     }
     fn GetVisibleRanges(&self) -> WinResult<*mut SAFEARRAY> {
-        hits::hit(Method::TextGetVisibleRanges);
-        let fault = formats_of(&self.tree, self.index).fault;
+        let call = self.node.call(Method::TextGetVisibleRanges)?;
+        let fault = formats_of(call.tree, call.index).fault;
         if fault == Some(Fault::NullVisibleRanges) {
             return Ok(std::ptr::null_mut());
         }
-        let length = text_of(&self.tree, self.index).len();
+        let length = text_of(call.tree, call.index).len();
         if fault == Some(Fault::ShownInPart) {
             let end = length.saturating_sub(1);
             let ends = [self.range(1, 2), self.range(end.saturating_sub(1), end)];
@@ -188,33 +187,33 @@ impl ITextProvider_Impl for TextProvider_Impl {
         &self,
         child: windows_core::Ref<IRawElementProviderSimple>,
     ) -> WinResult<ITextRangeProvider> {
-        hits::hit(Method::TextRangeFromChild);
+        let call = self.node.call(Method::TextRangeFromChild)?;
         let child = child.as_ref().ok_or_else(|| Error::from(E_INVALIDARG))?;
         let child = super::props::index_of(child)?;
-        if child == self.index {
-            let length = text_of(&self.tree, self.index).len();
+        if child == call.index {
+            let length = text_of(call.tree, call.index).len();
             return Ok(self.range(0, length));
         }
-        super::props::alive(&self.tree, child)?;
-        if formats_of(&self.tree, child).range_fails {
+        Node::of_uia(call.tree.clone(), child).plain_call()?;
+        if formats_of(call.tree, child).range_fails {
             return Err(windows::Win32::Foundation::E_FAIL.into());
         }
         let (start, end) =
-            span_in(&self.tree, self.index, child).ok_or_else(|| Error::from(E_INVALIDARG))?;
+            span_in(call.tree, call.index, child).ok_or_else(|| Error::from(E_INVALIDARG))?;
         Ok(self.range(start, end))
     }
     fn RangeFromPoint(&self, _point: &UiaPoint) -> WinResult<ITextRangeProvider> {
+        self.node.plain_call()?;
         Err(Error::empty())
     }
     fn DocumentRange(&self) -> WinResult<ITextRangeProvider> {
-        hits::hit(Method::TextDocumentRange);
-        let length = text_of(&self.tree, self.index).len();
+        let call = self.node.call(Method::TextDocumentRange)?;
+        let length = text_of(call.tree, call.index).len();
         Ok(self.range(0, length))
     }
     fn SupportedTextSelection(&self) -> WinResult<SupportedTextSelection> {
-        hits::hit(Method::TextSupportedTextSelection);
-        super::props::alive(&self.tree, self.index)?;
-        match formats_of(&self.tree, self.index).text_selection {
+        let call = self.node.call(Method::TextSupportedTextSelection)?;
+        match formats_of(call.tree, call.index).text_selection {
             crate::fixture::TextSelection::Fails => Err(windows::Win32::Foundation::E_FAIL.into()),
             crate::fixture::TextSelection::None => Ok(SupportedTextSelection_None),
             crate::fixture::TextSelection::Single => Ok(SupportedTextSelection_Single),
@@ -227,16 +226,17 @@ impl ITextProvider2_Impl for TextProvider_Impl {
         &self,
         _annotation: windows_core::Ref<IRawElementProviderSimple>,
     ) -> WinResult<ITextRangeProvider> {
+        self.node.plain_call()?;
         Err(Error::empty())
     }
     fn GetCaretRange(&self, isactive: *mut windows_core::BOOL) -> WinResult<ITextRangeProvider> {
-        hits::hit(Method::TextGetCaretRange);
+        let call = self.node.call(Method::TextGetCaretRange)?;
         if !isactive.is_null() {
             // SAFETY: a non-null out-parameter the caller provides.
             unsafe { *isactive = true.into() };
         }
-        let (start, end) = self.selection();
-        let caret = if self.caret_at_end() { end } else { start };
+        let (start, end) = selection(&call);
+        let caret = if caret_at_end(&call) { end } else { start };
         Ok(self.range(caret, caret))
     }
 }
@@ -452,12 +452,7 @@ pub(super) fn has_text(tree: &SharedTree, index: usize) -> bool {
 }
 
 /// The text pattern's interface pointer for `GetPatternProvider`.
-pub(super) fn provider(tree: &SharedTree, hwnd: HWND, index: usize) -> IUnknown {
-    let provider: ITextProvider2 = TextProvider {
-        tree: tree.clone(),
-        hwnd,
-        index,
-    }
-    .into();
+pub(super) fn provider(node: Node, hwnd: HWND) -> IUnknown {
+    let provider: ITextProvider2 = TextProvider { node, hwnd }.into();
     provider.into()
 }

@@ -25,7 +25,7 @@ use super::attributes::{
 use super::{
     Miss, children, enclosing, formats_of, server_fault, spans_of, text_of, touches, within,
 };
-use crate::hits::{self, Method};
+use crate::hits::{Call, Method, Node};
 use crate::tree::{Fault, SharedTree};
 
 /// `uiautomationcoreapi.h`: the operation is not valid.
@@ -34,9 +34,8 @@ const UIA_E_INVALIDOPERATION: HRESULT = HRESULT(0x8013_1509_u32.cast_signed());
 /// A range of the node's text, two UTF-16 offsets.
 #[implement(ITextRangeProvider, Agile = false)]
 pub(super) struct TextRange {
-    pub(super) tree: SharedTree,
+    pub(super) node: Node,
     pub(super) hwnd: HWND,
-    pub(super) index: usize,
     pub(super) start: Cell<usize>,
     pub(super) end: Cell<usize>,
     /// Set on the range a `FindText` that finds nothing answers, for a
@@ -93,27 +92,25 @@ fn containing(spans: &[(usize, usize)], at: usize) -> usize {
 }
 
 impl TextRange {
-    /// Fails as Windows Terminal's not-found range does, when this is one.
-    /// And as every call on a control that is gone does.
-    fn usable(&self) -> WinResult<()> {
-        crate::uia::props::alive(&self.tree, self.index)?;
+    /// Begins a call to `method`, which fails on a node that is gone, and as Windows
+    /// Terminal's not-found range does, when this is one.
+    fn call(&self, method: Method) -> WinResult<Call<'_>> {
+        let call = self.node.call(method)?;
         match self.miss {
-            None => Ok(()),
+            None => Ok(call),
             Some(_) => Err(server_fault()),
         }
     }
 
-    fn endpoint(&self, endpoint: TextPatternRangeEndpoint) -> usize {
-        self.shown(if endpoint == TextPatternRangeEndpoint_Start {
-            self.start.get()
-        } else {
-            self.end.get()
-        })
-    }
-
-    /// An offset in the text as it is now: one past its end is at its end.
-    fn shown(&self, at: usize) -> usize {
-        at.min(text_of(&self.tree, self.index).len())
+    fn endpoint(&self, call: &Call<'_>, endpoint: TextPatternRangeEndpoint) -> usize {
+        shown(
+            call,
+            if endpoint == TextPatternRangeEndpoint_Start {
+                self.start.get()
+            } else {
+                self.end.get()
+            },
+        )
     }
 
     /// Sets `endpoint` to `at`, moving the other with it when they would
@@ -131,6 +128,11 @@ impl TextRange {
             }
         }
     }
+}
+
+/// An offset in the text as it is now: one past its end is at its end.
+fn shown(call: &Call<'_>, at: usize) -> usize {
+    at.min(text_of(call.tree, call.index).len())
 }
 
 /// The count a move answers for having moved `moved` units: as it is, or,
@@ -155,8 +157,12 @@ fn impl_of(range: &ITextRangeProvider) -> &TextRange {
 /// does when it is a not-found range.
 fn offsets_of(range: &ITextRangeProvider) -> WinResult<(usize, usize)> {
     let other = impl_of(range);
+    let call = other.node.plain_call()?;
     match other.miss {
-        None => Ok((other.shown(other.start.get()), other.shown(other.end.get()))),
+        None => Ok((
+            shown(&call, other.start.get()),
+            shown(&call, other.end.get()),
+        )),
         Some(Miss::Elsewhere) => Err(Error::from(E_INVALIDARG)),
         Some(Miss::Nowhere) => Err(server_fault()),
     }
@@ -164,14 +170,13 @@ fn offsets_of(range: &ITextRangeProvider) -> WinResult<(usize, usize)> {
 
 impl ITextRangeProvider_Impl for TextRange_Impl {
     fn Clone(&self) -> WinResult<ITextRangeProvider> {
-        hits::hit(Method::RangeClone);
+        self.node.call(Method::RangeClone)?;
         if self.miss == Some(Miss::Elsewhere) {
             return Err(server_fault());
         }
         Ok(TextRange {
-            tree: self.tree.clone(),
+            node: self.node.clone(),
             hwnd: self.hwnd,
-            index: self.index,
             start: Cell::new(self.start.get()),
             end: Cell::new(self.end.get()),
             miss: self.miss,
@@ -182,7 +187,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         &self,
         range: windows_core::Ref<ITextRangeProvider>,
     ) -> WinResult<windows_core::BOOL> {
-        hits::hit(Method::RangeCompare);
+        self.node.call(Method::RangeCompare)?;
         if self.miss == Some(Miss::Elsewhere) {
             return Err(server_fault());
         }
@@ -202,20 +207,19 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         targetrange: windows_core::Ref<ITextRangeProvider>,
         targetendpoint: TextPatternRangeEndpoint,
     ) -> WinResult<i32> {
-        hits::hit(Method::RangeCompareEndpoints);
-        self.usable()?;
+        let call = self.call(Method::RangeCompareEndpoints)?;
         let other = offsets_of(targetrange.as_ref().ok_or_else(Error::empty)?)?;
         let target = if targetendpoint == TextPatternRangeEndpoint_Start {
             other.0
         } else {
             other.1
         };
-        let own = self.endpoint(endpoint);
+        let own = self.endpoint(&call, endpoint);
         let across = |at| (own < at) != (target < at);
-        let formats = formats_of(&self.tree, self.index);
+        let formats = formats_of(call.tree, call.index);
         let ends_apart = formats.fault == Some(Fault::EndsApart)
             && endpoint != TextPatternRangeEndpoint_Start
-            && other != (self.shown(self.start.get()), self.shown(self.end.get()));
+            && other != (shown(&call, self.start.get()), shown(&call, self.end.get()));
         if ends_apart || formats.no_order_across.is_some_and(across) {
             return Err(Error::from(UIA_E_INVALIDOPERATION));
         }
@@ -226,14 +230,13 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         })
     }
     fn ExpandToEnclosingUnit(&self, unit: TextUnit) -> WinResult<()> {
-        hits::hit(Method::RangeExpandToEnclosingUnit);
-        self.usable()?;
-        let spans = spans_of(&self.tree, self.index, unit);
+        let call = self.call(Method::RangeExpandToEnclosingUnit)?;
+        let spans = spans_of(call.tree, call.index, unit);
         let mut at = containing(&spans, self.start.get());
-        if unit == TextUnit_Line && formats_of(&self.tree, self.index).lines_clamp {
+        if unit == TextUnit_Line && formats_of(call.tree, call.index).lines_clamp {
             // Below the last line with text, the console host's provider
             // gives that line.
-            let text = text_of(&self.tree, self.index);
+            let text = text_of(call.tree, call.index);
             let written = |&(start, end): &(usize, usize)| {
                 String::from_utf16_lossy(&text[start..end.min(text.len())])
                     .chars()
@@ -254,6 +257,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         _val: &VARIANT,
         _backward: windows_core::BOOL,
     ) -> WinResult<ITextRangeProvider> {
+        self.node.plain_call()?;
         Err(Error::empty())
     }
     fn FindText(
@@ -262,13 +266,12 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         backward: windows_core::BOOL,
         ignorecase: windows_core::BOOL,
     ) -> WinResult<ITextRangeProvider> {
-        hits::hit(Method::RangeFindText);
-        self.usable()?;
-        let formats = formats_of(&self.tree, self.index);
+        let call = self.call(Method::RangeFindText)?;
+        let formats = formats_of(call.tree, call.index);
         if formats.find_text_fails || (formats.find_backward_fails && backward.as_bool()) {
             return Err(Error::from(E_FAIL));
         }
-        let all = text_of(&self.tree, self.index);
+        let all = text_of(call.tree, call.index);
         let end = self.end.get().min(all.len());
         let start = self.start.get().min(end);
         let fold = |unit: u16| {
@@ -299,9 +302,8 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
                 Miss::Nowhere
             };
             Ok(TextRange {
-                tree: self.tree.clone(),
+                node: self.node.clone(),
                 hwnd: self.hwnd,
-                index: self.index,
                 start: Cell::new(0),
                 end: Cell::new(0),
                 miss: Some(miss),
@@ -320,9 +322,8 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         };
         match found {
             Some(at) => Ok(TextRange {
-                tree: self.tree.clone(),
+                node: self.node.clone(),
                 hwnd: self.hwnd,
-                index: self.index,
                 start: Cell::new(start + at),
                 end: Cell::new(start + at + needle.len()),
                 miss: None,
@@ -332,10 +333,9 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         }
     }
     fn GetAttributeValue(&self, attributeid: UIA_TEXTATTRIBUTE_ID) -> WinResult<VARIANT> {
-        hits::hit(Method::RangeGetAttributeValue);
-        self.usable()?;
+        let call = self.call(Method::RangeGetAttributeValue)?;
         let (start, end) = (self.start.get(), self.end.get());
-        let formats = formats_of(&self.tree, self.index);
+        let formats = formats_of(call.tree, call.index);
         let not_supported = || {
             // SAFETY: UIA's own sentinel object, owned by the returned
             // variant.
@@ -350,7 +350,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
             }
             _ => {}
         }
-        if let Some(value) = styled(&self.tree, self.hwnd, self.index, attributeid, (start, end)) {
+        if let Some(value) = styled(&self.node, &call, self.hwnd, attributeid, (start, end)) {
             return value;
         }
         // The attribute ids are the `windows` crate's constants, named as
@@ -424,11 +424,10 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         })
     }
     fn GetBoundingRectangles(&self) -> WinResult<*mut SAFEARRAY> {
-        hits::hit(Method::RangeGetBoundingRectangles);
-        self.usable()?;
+        let call = self.call(Method::RangeGetBoundingRectangles)?;
         // One rectangle at the range's start, in a fixed grid: each
         // character 8 pixels wide, each line 16 high, from (100, 200).
-        let text = text_of(&self.tree, self.index);
+        let text = text_of(call.tree, call.index);
         let start = self.start.get().min(text.len());
         let before = &text[..start];
         let line_feed = u16::from(b'\n');
@@ -457,24 +456,22 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         Ok(unsafe { crate::uia::props::filled_vector(VT_R8, &pointers) })
     }
     fn GetEnclosingElement(&self) -> WinResult<IRawElementProviderSimple> {
-        hits::hit(Method::RangeGetEnclosingElement);
-        self.usable()?;
+        let call = self.call(Method::RangeGetEnclosingElement)?;
         let at = {
-            let tree = self
+            let tree = call
                 .tree
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            enclosing(&tree, self.index, (self.start.get(), self.end.get()))
+            enclosing(&tree, call.index, (self.start.get(), self.end.get()))
         };
-        crate::uia::props::provider_for(self.tree.clone(), self.hwnd, at).cast()
+        crate::uia::props::provider_for(call.tree.clone(), self.hwnd, at).cast()
     }
     fn GetText(&self, maxlength: i32) -> WinResult<BSTR> {
-        hits::hit(Method::RangeGetText);
-        self.usable()?;
-        let text = text_of(&self.tree, self.index);
+        let call = self.call(Method::RangeGetText)?;
+        let text = text_of(call.tree, call.index);
         let end = self.end.get().min(text.len());
         let start = self.start.get().min(end);
-        if start == end && formats_of(&self.tree, self.index).empty_text_fails {
+        if start == end && formats_of(call.tree, call.index).empty_text_fails {
             return Err(Error::from(E_FAIL));
         }
         let mut slice = &text[start..end];
@@ -484,9 +481,8 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         Ok(BSTR::from_wide(slice))
     }
     fn Move(&self, unit: TextUnit, count: i32) -> WinResult<i32> {
-        hits::hit(Method::RangeMove);
-        self.usable()?;
-        let spans = spans_of(&self.tree, self.index, unit);
+        let call = self.call(Method::RangeMove)?;
+        let spans = spans_of(call.tree, call.index, unit);
         if spans.is_empty() || count == 0 {
             return Ok(0);
         }
@@ -509,11 +505,11 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
                 moved -= 1;
             }
         }
-        let text_end = text_of(&self.tree, self.index).len();
+        let text_end = text_of(call.tree, call.index).len();
         if collapsed
             && moved < count
             && self.start.get() < text_end
-            && formats_of(&self.tree, self.index).moves_to_the_end
+            && formats_of(call.tree, call.index).moves_to_the_end
         {
             self.start.set(text_end);
             self.end.set(text_end);
@@ -528,7 +524,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         let (start, end) = spans[at];
         self.start.set(start);
         self.end.set(if collapsed { start } else { end });
-        Ok(signed(&self.tree, self.index, moved))
+        Ok(signed(call.tree, call.index, moved))
     }
     fn MoveEndpointByUnit(
         &self,
@@ -536,16 +532,15 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         unit: TextUnit,
         count: i32,
     ) -> WinResult<i32> {
-        hits::hit(Method::RangeMoveEndpointByUnit);
-        self.usable()?;
-        let text = text_of(&self.tree, self.index);
-        let mut boundaries: Vec<usize> = spans_of(&self.tree, self.index, unit)
+        let call = self.call(Method::RangeMoveEndpointByUnit)?;
+        let text = text_of(call.tree, call.index);
+        let mut boundaries: Vec<usize> = spans_of(call.tree, call.index, unit)
             .iter()
             .map(|&(start, _)| start)
             .collect();
         boundaries.push(text.len());
         boundaries.dedup();
-        let mut at = self.endpoint(endpoint);
+        let mut at = self.endpoint(&call, endpoint);
         let mut moved = 0;
         while moved < count {
             let Some(&next) = boundaries.iter().find(|&&boundary| boundary > at) else {
@@ -562,7 +557,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
             moved -= 1;
         }
         self.set_endpoint(endpoint, at);
-        Ok(signed(&self.tree, self.index, moved))
+        Ok(signed(call.tree, call.index, moved))
     }
     fn MoveEndpointByRange(
         &self,
@@ -570,8 +565,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         targetrange: windows_core::Ref<ITextRangeProvider>,
         targetendpoint: TextPatternRangeEndpoint,
     ) -> WinResult<()> {
-        hits::hit(Method::RangeMoveEndpointByRange);
-        self.usable()?;
+        self.call(Method::RangeMoveEndpointByRange)?;
         let other = offsets_of(targetrange.as_ref().ok_or_else(Error::empty)?)?;
         let target = if targetendpoint == TextPatternRangeEndpoint_Start {
             other.0
@@ -582,38 +576,39 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         Ok(())
     }
     fn Select(&self) -> WinResult<()> {
-        hits::hit(Method::RangeSelect);
-        self.usable()?;
-        let mut guard = self
+        let call = self.call(Method::RangeSelect)?;
+        let mut guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.nodes[self.index].selection = (self.start.get(), self.end.get());
-        guard.nodes[self.index].caret_at_end = false;
+        guard.nodes[call.index].selection = (self.start.get(), self.end.get());
+        guard.nodes[call.index].caret_at_end = false;
         Ok(())
     }
     fn AddToSelection(&self) -> WinResult<()> {
+        self.node.plain_call()?;
         Err(Error::empty())
     }
     fn RemoveFromSelection(&self) -> WinResult<()> {
+        self.node.plain_call()?;
         Err(Error::empty())
     }
     fn ScrollIntoView(&self, _aligntotop: windows_core::BOOL) -> WinResult<()> {
+        self.node.plain_call()?;
         Ok(())
     }
     fn GetChildren(&self) -> WinResult<*mut SAFEARRAY> {
-        hits::hit(Method::RangeGetChildren);
-        self.usable()?;
+        let call = self.call(Method::RangeGetChildren)?;
         let (found, null_first) = {
-            let tree = self
+            let tree = call
                 .tree
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let found = children(&tree, self.index, (self.start.get(), self.end.get()));
-            if found.is_empty() && tree.nodes[self.index].formats.no_children_is_null {
+            let found = children(&tree, call.index, (self.start.get(), self.end.get()));
+            if found.is_empty() && tree.nodes[call.index].formats.no_children_is_null {
                 return Ok(std::ptr::null_mut());
             }
-            let fault = tree.nodes[self.index].formats.fault;
+            let fault = tree.nodes[call.index].formats.fault;
             (found, fault == Some(Fault::NullChild))
         };
         let array = if null_first {
@@ -621,7 +616,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         } else {
             crate::uia::props::children_array
         };
-        Ok(array(&self.tree, self.hwnd, &found))
+        Ok(array(call.tree, self.hwnd, &found))
     }
 }
 

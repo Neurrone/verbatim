@@ -32,7 +32,7 @@ use windows_core::{Error, implement};
 
 use super::passed_on::passed_on;
 use super::{NAVIGATE_ANSWER, PARENT_ANSWER, ROLE_ANSWER, role_to_msaa, states_to_msaa};
-use crate::hits;
+use crate::hits::{self, Node};
 use crate::tree::SharedTree;
 
 /// `text` as a string of its own, an empty one too: `BSTR::from` makes that
@@ -79,9 +79,8 @@ fn client_of(window: isize) -> WinResult<IDispatch> {
 /// property queries uniform regardless of tree depth.
 #[implement(IAccessible, Agile = false)]
 pub(crate) struct NodeAccessible {
-    pub(crate) tree: SharedTree,
+    pub(crate) node: Node,
     pub(crate) hwnd: HWND,
-    pub(crate) index: usize,
 }
 
 /// Resolves an MSAA `varChild` argument against `self.index`: either
@@ -103,22 +102,6 @@ fn resolve_child(tree: &SharedTree, index: usize, child: &VARIANT) -> Option<usi
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let position = usize::try_from(child_id).ok()?.checked_sub(1)?;
     guard.nodes[index].children.get(position).copied()
-}
-
-/// Fails as a call on an object whose server has disconnected it
-/// (`RPC_E_DISCONNECTED`) when node `index` has died (`disconnect`).
-fn alive(tree: &SharedTree, index: usize) -> WinResult<()> {
-    let dead = tree
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .nodes[index]
-        .dead;
-    if dead {
-        return Err(Error::from_hresult(
-            windows::Win32::Foundation::RPC_E_DISCONNECTED,
-        ));
-    }
-    Ok(())
 }
 
 fn dispatch_variant(disp: IDispatch) -> VARIANT {
@@ -153,18 +136,17 @@ fn self_variant() -> VARIANT {
 
 impl IAccessible_Impl for NodeAccessible_Impl {
     fn accParent(&self) -> WinResult<IDispatch> {
-        hits::hit(hits::Method::AccParent);
-        alive(&self.tree, self.index)?;
-        let parent = self
+        let call = self.node.call(hits::Method::AccParent)?;
+        let parent = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nodes[self.index]
+            .nodes[call.index]
             .parent;
         match parent {
             Some(parent_index) => {
                 let accessible: IAccessible =
-                    super::node_accessible(&self.tree, self.hwnd, parent_index);
+                    super::node_accessible(call.tree, self.hwnd, parent_index);
                 Ok(accessible.into())
             }
             None => told_parent().unwrap_or_else(|| Err(Error::from_hresult(S_FALSE))),
@@ -172,19 +154,17 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn accChildCount(&self) -> WinResult<i32> {
-        hits::hit(hits::Method::AccChildCount);
-        alive(&self.tree, self.index)?;
-        let guard = self
+        let call = self.node.call(hits::Method::AccChildCount)?;
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        i32::try_from(guard.nodes[self.index].children.len())
+        i32::try_from(guard.nodes[call.index].children.len())
             .map_err(|_| Error::from_hresult(windows::Win32::Foundation::E_FAIL))
     }
 
     fn get_accChild(&self, varchild: &VARIANT) -> WinResult<IDispatch> {
-        hits::hit(hits::Method::AccChild);
-        alive(&self.tree, self.index)?;
+        let call = self.node.call(hits::Method::AccChild)?;
         // Only a VT_I4 names a child.
         if varchild.vt() != VT_I4 {
             return Err(Error::from_hresult(
@@ -197,18 +177,17 @@ impl IAccessible_Impl for NodeAccessible_Impl {
                 windows::Win32::Foundation::E_INVALIDARG,
             ));
         }
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(windows::Win32::Foundation::E_INVALIDARG))?;
-        let accessible: IAccessible = super::node_accessible(&self.tree, self.hwnd, target);
+        let accessible: IAccessible = super::node_accessible(call.tree, self.hwnd, target);
         Ok(accessible.into())
     }
 
     fn get_accName(&self, varchild: &VARIANT) -> WinResult<BSTR> {
-        hits::hit(hits::Method::AccName);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccName)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -221,11 +200,10 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn get_accValue(&self, varchild: &VARIANT) -> WinResult<BSTR> {
-        hits::hit(hits::Method::AccValue);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccValue)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -238,11 +216,10 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn get_accDescription(&self, varchild: &VARIANT) -> WinResult<BSTR> {
-        hits::hit(hits::Method::AccDescription);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccDescription)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -255,9 +232,8 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn get_accRole(&self, varchild: &VARIANT) -> WinResult<VARIANT> {
-        hits::hit(hits::Method::AccRole);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccRole)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
         match *ROLE_ANSWER
             .lock()
@@ -269,7 +245,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             crate::stdin::PropertyAnswer::Empty => return Ok(VARIANT::default()),
             crate::stdin::PropertyAnswer::Usual => {}
         }
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -295,11 +271,10 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn get_accState(&self, varchild: &VARIANT) -> WinResult<VARIANT> {
-        hits::hit(hits::Method::AccState);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccState)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -320,23 +295,20 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn get_accHelp(&self, _varchild: &VARIANT) -> WinResult<BSTR> {
-        hits::hit(hits::Method::AccHelp);
-        alive(&self.tree, self.index)?;
+        self.node.call(hits::Method::AccHelp)?;
         Err(Error::from_hresult(S_FALSE))
     }
 
     fn get_accHelpTopic(&self, _pszhelpfile: *mut BSTR, _varchild: &VARIANT) -> WinResult<i32> {
-        hits::hit(hits::Method::AccHelpTopic);
-        alive(&self.tree, self.index)?;
+        self.node.call(hits::Method::AccHelpTopic)?;
         Err(Error::from_hresult(S_FALSE))
     }
 
     fn get_accKeyboardShortcut(&self, varchild: &VARIANT) -> WinResult<BSTR> {
-        hits::hit(hits::Method::AccKeyboardShortcut);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccKeyboardShortcut)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -348,9 +320,8 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn accFocus(&self) -> WinResult<VARIANT> {
-        hits::hit(hits::Method::AccFocus);
-        alive(&self.tree, self.index)?;
-        let focused = self
+        let call = self.node.call(hits::Method::AccFocus)?;
+        let focused = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -359,25 +330,24 @@ impl IAccessible_Impl for NodeAccessible_Impl {
         // convention: a container with no focused descendant reports
         // itself.
         let target = focused.unwrap_or(0);
-        if target == self.index {
+        if target == call.index {
             return Ok(self_variant());
         }
-        let accessible: IAccessible = super::node_accessible(&self.tree, self.hwnd, target);
+        let accessible: IAccessible = super::node_accessible(call.tree, self.hwnd, target);
         Ok(dispatch_variant(accessible.into()))
     }
 
     fn accSelection(&self) -> WinResult<VARIANT> {
-        hits::hit(hits::Method::AccSelection);
-        alive(&self.tree, self.index)?;
+        let call = self.node.call(hits::Method::AccSelection)?;
         // The selected child, as its own object, as a real container
         // reports it; an empty variant when none of the children is
         // selected.
         let selected = {
-            let guard = self
+            let guard = call
                 .tree
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.nodes[self.index]
+            guard.nodes[call.index]
                 .children
                 .iter()
                 .copied()
@@ -390,16 +360,15 @@ impl IAccessible_Impl for NodeAccessible_Impl {
         let Some(index) = selected else {
             return Ok(VARIANT::default());
         };
-        let accessible: IAccessible = super::node_accessible(&self.tree, self.hwnd, index);
+        let accessible: IAccessible = super::node_accessible(call.tree, self.hwnd, index);
         Ok(dispatch_variant(accessible.into()))
     }
 
     fn get_accDefaultAction(&self, varchild: &VARIANT) -> WinResult<BSTR> {
-        hits::hit(hits::Method::AccDefaultAction);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccDefaultAction)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -411,8 +380,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn accSelect(&self, _flagsselect: i32, _varchild: &VARIANT) -> WinResult<()> {
-        hits::hit(hits::Method::AccSelect);
-        alive(&self.tree, self.index)?;
+        self.node.call(hits::Method::AccSelect)?;
         Ok(())
     }
 
@@ -424,18 +392,17 @@ impl IAccessible_Impl for NodeAccessible_Impl {
         pcyheight: *mut i32,
         _varchild: &VARIANT,
     ) -> WinResult<()> {
-        hits::hit(hits::Method::AccLocation);
-        alive(&self.tree, self.index)?;
+        let call = self.node.call(hits::Method::AccLocation)?;
         let outputs = [pxleft, pytop, pcxwidth, pcyheight];
         if outputs.iter().any(|output| output.is_null()) {
             return Err(E_POINTER.into());
         }
         // The fixture's location, all 0 unless it gives one.
-        let location = self
+        let location = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nodes[self.index]
+            .nodes[call.index]
             .location;
         for (output, value) in outputs.into_iter().zip(location) {
             // SAFETY: a non-null out-parameter (checked above), which an
@@ -449,8 +416,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
         use windows::Win32::UI::Accessibility::{
             NAVDIR_FIRSTCHILD, NAVDIR_LASTCHILD, NAVDIR_NEXT, NAVDIR_PREVIOUS,
         };
-        hits::hit(hits::Method::AccNavigate);
-        alive(&self.tree, self.index)?;
+        let call = self.node.call(hits::Method::AccNavigate)?;
         match *NAVIGATE_ANSWER
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -461,11 +427,11 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             crate::stdin::NavigateAnswer::Child(id) => return Ok(VARIANT::from(id)),
             crate::stdin::NavigateAnswer::Usual => {}
         }
-        let Some(start) = resolve_child(&self.tree, self.index, varstart) else {
+        let Some(start) = resolve_child(call.tree, call.index, varstart) else {
             return Err(Error::from_hresult(S_FALSE));
         };
         let target = {
-            let guard = self
+            let guard = call
                 .tree
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -484,7 +450,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
         };
         match target {
             Some(index) => {
-                let accessible: IAccessible = super::node_accessible(&self.tree, self.hwnd, index);
+                let accessible: IAccessible = super::node_accessible(call.tree, self.hwnd, index);
                 Ok(dispatch_variant(accessible.into()))
             }
             None => Err(Error::from_hresult(S_FALSE)),
@@ -492,17 +458,15 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn accHitTest(&self, _xleft: i32, _ytop: i32) -> WinResult<VARIANT> {
-        hits::hit(hits::Method::AccHitTest);
-        alive(&self.tree, self.index)?;
+        self.node.call(hits::Method::AccHitTest)?;
         Err(Error::from_hresult(S_FALSE))
     }
 
     fn accDoDefaultAction(&self, varchild: &VARIANT) -> WinResult<()> {
-        hits::hit(hits::Method::AccDoDefaultAction);
-        alive(&self.tree, self.index)?;
-        let target = resolve_child(&self.tree, self.index, varchild)
+        let call = self.node.call(hits::Method::AccDoDefaultAction)?;
+        let target = resolve_child(call.tree, call.index, varchild)
             .ok_or_else(|| Error::from_hresult(S_FALSE))?;
-        let guard = self
+        let guard = call
             .tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -514,14 +478,12 @@ impl IAccessible_Impl for NodeAccessible_Impl {
     }
 
     fn put_accName(&self, _varchild: &VARIANT, _szname: &BSTR) -> WinResult<()> {
-        hits::hit(hits::Method::PutAccName);
-        alive(&self.tree, self.index)?;
+        self.node.call(hits::Method::PutAccName)?;
         Err(Error::from_hresult(windows::Win32::Foundation::E_NOTIMPL))
     }
 
     fn put_accValue(&self, _varchild: &VARIANT, _szvalue: &BSTR) -> WinResult<()> {
-        hits::hit(hits::Method::PutAccValue);
-        alive(&self.tree, self.index)?;
+        self.node.call(hits::Method::PutAccValue)?;
         Err(Error::from_hresult(windows::Win32::Foundation::E_NOTIMPL))
     }
 }
@@ -533,6 +495,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
 #[implement(IAccessible, IAccIdentity, IOleWindow, Agile = false)]
 pub(crate) struct IdentifiedRoot {
     pub(crate) inner: IAccessible,
+    pub(crate) node: Node,
     pub(crate) hwnd: HWND,
 }
 
@@ -575,7 +538,7 @@ impl IAccIdentity_Impl for IdentifiedRoot_Impl {
 
 impl IAccessible_Impl for IdentifiedRoot_Impl {
     fn accParent(&self) -> WinResult<IDispatch> {
-        hits::hit(hits::Method::AccParent);
+        self.node.call(hits::Method::AccParent)?;
         if let Some(told) = told_parent() {
             return told;
         }
@@ -599,12 +562,12 @@ impl windows::Win32::System::Com::IDispatch_Impl for IdentifiedRoot_Impl {
 
 impl windows::Win32::System::Com::IDispatch_Impl for NodeAccessible_Impl {
     fn GetTypeInfoCount(&self) -> WinResult<u32> {
-        hits::hit(hits::Method::GetTypeInfoCount);
+        self.node.call(hits::Method::GetTypeInfoCount)?;
         Ok(0)
     }
 
     fn GetTypeInfo(&self, _itinfo: u32, _lcid: u32) -> WinResult<ITypeInfo> {
-        hits::hit(hits::Method::GetTypeInfo);
+        self.node.call(hits::Method::GetTypeInfo)?;
         Err(Error::from_hresult(windows::Win32::Foundation::E_NOTIMPL))
     }
 
@@ -616,7 +579,7 @@ impl windows::Win32::System::Com::IDispatch_Impl for NodeAccessible_Impl {
         _lcid: u32,
         _rgdispid: *mut i32,
     ) -> WinResult<()> {
-        hits::hit(hits::Method::GetIdsOfNames);
+        self.node.call(hits::Method::GetIdsOfNames)?;
         Err(Error::from_hresult(windows::Win32::Foundation::E_NOTIMPL))
     }
 
@@ -631,7 +594,7 @@ impl windows::Win32::System::Com::IDispatch_Impl for NodeAccessible_Impl {
         _pexcepinfo: *mut EXCEPINFO,
         _puargerr: *mut u32,
     ) -> WinResult<()> {
-        hits::hit(hits::Method::DispatchInvoke);
+        self.node.call(hits::Method::DispatchInvoke)?;
         Err(Error::from_hresult(
             windows::Win32::Foundation::DISP_E_MEMBERNOTFOUND,
         ))

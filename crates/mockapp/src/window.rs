@@ -248,7 +248,7 @@ unsafe extern "system" fn wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_GETOBJECT => {
-            hits::hit(hits::Method::GetObject);
+            hits::window_asked();
             // SAFETY: `GWLP_USERDATA` was set right after `CreateWindowExW`
             // and never cleared, so any `WM_GETOBJECT` reaching this window
             // has a valid context pointer.

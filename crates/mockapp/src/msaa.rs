@@ -27,6 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESCRIPTIONCHANGE, EVENT_OBJECT_FOCUS, EVENT_OBJECT_NAMECHANGE,
 };
 
+use crate::hits::Node;
 use crate::stdin::TreeCommand;
 use crate::tree::SharedTree;
 
@@ -52,10 +53,10 @@ pub(crate) fn node_accessible(tree: &SharedTree, hwnd: HWND, index: usize) -> IA
             .borrow_mut()
             .entry((hwnd.0 as isize, index))
             .or_insert_with(|| {
+                let node = Node::of_msaa(tree.clone(), index);
                 let plain: IAccessible = NodeAccessible {
-                    tree: tree.clone(),
+                    node: node.clone(),
                     hwnd,
-                    index,
                 }
                 .into();
                 let more = tree
@@ -63,11 +64,8 @@ pub(crate) fn node_accessible(tree: &SharedTree, hwnd: HWND, index: usize) -> IA
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .nodes[index]
                     .ia2
-                    .clone();
-                match more {
-                    Some(answers) => ia2::with(plain, *answers),
-                    None => plain,
-                }
+                    .is_some();
+                if more { ia2::with(plain, node) } else { plain }
             })
             .clone()
     })
@@ -78,6 +76,7 @@ pub(crate) fn node_accessible(tree: &SharedTree, hwnd: HWND, index: usize) -> IA
 fn give_client_identity(tree: &SharedTree, hwnd: HWND) {
     let root = handler::IdentifiedRoot {
         inner: node_accessible(tree, hwnd, 0),
+        node: Node::of_msaa(tree.clone(), 0),
         hwnd,
     };
     OBJECTS.with(|objects| {
