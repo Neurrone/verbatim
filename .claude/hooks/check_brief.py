@@ -18,8 +18,9 @@ DEFINES = r"\b(?:fn|struct|enum|union|trait|mod|const|static|type|macro_rules!|d
 
 def briefs(prompt, root):
     """The prompt, with the text of each `.md` file it names outside the repository."""
-    texts = [prompt]
-    for path in dict.fromkeys(re.findall(r"[A-Za-z]:[\\/][^\s`\"'<>|*?]+?\.md\b", prompt)):
+    texts = [prompt.replace("\r\n", "\n")]
+    # Looked for from each drive letter, since a path may hold spaces.
+    for path in dict.fromkeys(re.findall(r"(?=\b([A-Za-z]:[\\/][^\n`\"'<>|*?]+?\.md)\b)", prompt)):
         file = Path(path)
         if file.is_file() and root not in file.resolve().parents:
             texts.append(file.read_text(encoding="utf-8", errors="replace"))
