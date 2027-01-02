@@ -10,6 +10,16 @@
             "statusMessage": "Checking git commands that discard work"
           }
         ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/check_brief.py\"",
+            "statusMessage": "Checking that the brief says what to read"
+          }
+        ]
       }
     ],
     "PostToolUse": [

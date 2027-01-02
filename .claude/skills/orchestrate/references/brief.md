@@ -1,6 +1,6 @@
 # Subagent briefs
 
-A subagent starts with its own agent file, `CLAUDE.md`, and nothing of this conversation or the memory. The brief repeats nothing from `CLAUDE.md`, `.claude/agents/` or [the page every subagent reads](subagent.md), and carries everything else, under the headings below.
+A subagent starts with its own agent file, `CLAUDE.md` and the memory's index, and nothing of this conversation. The brief repeats nothing from `CLAUDE.md`, `.claude/agents/` or [the page every subagent reads](subagent.md), and carries everything else, under the headings below.
 
 Write the brief to a file in the session's scratchpad and start the agent with its path, so that the agent can read it again after a compaction.
 
@@ -15,6 +15,19 @@ A design's brief opens with the skill's first question under "Design".
 What earlier steps finished, with commit hashes, what this subagent does, and its worktree. A review's brief carries the builder's evidence: the tests, timings and comparisons made, with results, so that they are not made again, and its list of types with the invalid values they can still hold, which the review checks against the diff.
 
 ## What to read
+
+A builder's brief has this section, which a hook checks as the builder starts (`.claude/hooks/check_brief.py`): each file, function, test and heading named must exist, and each of the first four kinds needs a line. A kind that truly has none says `none, because` and the reason. Several names in one file follow each other with commas, and a file is taken from the worktree's root. A study or a design has the line `Kind: study` instead.
+
+```text
+## Read
+
+- worktree: F:/projects/verbatim-build
+- guide: docs/porting/changes.md, <its heading>
+- change: <file>, <the functions to change>
+- caller: <file>, <the functions that call them>
+- test: <file>, <the tests that pin the behaviour>
+- also: <file>, <anything else to read>
+```
 
 - The exact ranges: a parity entry by name, a heading, a function with its file and lines, read as parallel calls in the first turn. Never "read the roadmap", a whole document or a whole design; the brief holds the page or two of the design its step builds.
 - The writer does the search for what matters, since an agent told to read little cannot know what it was not told. Name the callers, the tests that pin the behaviour, the rules and sequences the change could break, and the function beside the change that answers the question the change raises, with its tests.
