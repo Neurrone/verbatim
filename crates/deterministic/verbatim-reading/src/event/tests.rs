@@ -941,35 +941,6 @@ event = "refuse"
     assert!(refused(&[RENAME, REFUSAL], &brought, within));
 }
 
-/// The name told with an event's program is the one read of the run that is told:
-/// none for one that had ended, nor another run's of its id.
-#[test]
-fn an_event_is_told_of_its_program_by_that_runs_name_alone() {
-    use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
-    let pid = Pid::of::<40>();
-    let named = |created, name| Program {
-        key: ProcessKey::Run(ProcessRun { pid, created }),
-        name,
-    };
-    let (key, read) = (named(1, AppName::NotRead).key, AppName::of("notepad"));
-    for (program, name) in [
-        (Some(named(1, read.clone())), read.clone()),
-        (Some(named(2, read)), AppName::NotRead),
-        (None, AppName::NotRead),
-    ] {
-        let about = About {
-            said: DesktopSaid::Focus,
-            process: pid,
-            program,
-            at: Time(0),
-            hung: None,
-            cached: Cached::default(),
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-        };
-        assert_eq!(about.told_program(key), named(1, name));
-    }
-}
-
 /// An event in no window has no class and no parent, and is refused only by a
 /// rule that says so or asks neither.
 #[test]

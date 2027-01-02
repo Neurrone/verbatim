@@ -7,10 +7,10 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::tell::event_source::FOLLOWED;
 use verbatim_protocol::peer::{
-    AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
+    AppName, Cached, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, Time,
 };
 
-use super::{Programs, named_programs};
+use super::{About, DesktopSaid, Programs, named_programs};
 use crate::node::AnswerPrograms;
 
 fn notepad_program() -> Program {
@@ -107,4 +107,32 @@ fn a_change_is_not_cached_with_what_changed() {
     cache.retain(|cached| FOLLOWED.iter().any(|(each, _)| each == cached));
     cache.sort_by_key(|cached| cached.0);
     assert_eq!(cache, [NAME, TOGGLE_STATE]);
+}
+
+/// The name told with an event's program is the one read of the run that is told:
+/// none for one that had ended, nor another run's of its id.
+#[test]
+fn an_event_is_told_of_its_program_by_that_runs_name_alone() {
+    let pid = Pid::of::<40>();
+    let named = |created, name| Program {
+        key: ProcessKey::Run(ProcessRun { pid, created }),
+        name,
+    };
+    let (key, read) = (named(1, AppName::NotRead).key, AppName::of("notepad"));
+    for (program, name) in [
+        (Some(named(1, read.clone())), read.clone()),
+        (Some(named(2, read)), AppName::NotRead),
+        (None, AppName::NotRead),
+    ] {
+        let about = About {
+            said: DesktopSaid::Focus,
+            process: pid,
+            program,
+            at: Time(0),
+            hung: None,
+            cached: Cached::default(),
+            trace: verbatim_protocol::peer::fixtures::TRACE,
+        };
+        assert_eq!(about.told_program(key), named(1, name));
+    }
 }
