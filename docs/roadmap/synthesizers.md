@@ -17,6 +17,7 @@ Designs: the contract suite and host, restated against the speech reducer: what 
 - [ ] A OneCore voice that Windows refuses is found as it is set or the synthesizer starts, as eSpeak NG's driver does, not as each utterance fails in silence (`crates/verbatim-synth-onecore/src/lib.rs`).
 - [ ] A value that a restart of the host dropped is told to Core as it happens, not with the answer to its next request; so are the values that move with another, as where a driver changes other settings with the voice.
 - [ ] The synthesizer host's state as it reads held as one value, not loose flags: its current, cancelled, ended and clean-end flags. With it, `verbatim-synth-host` is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency.
+- [ ] Before the first synthesizer that is not Verbatim's own: a piece of audio from a synthesizer has a bounded length and rate, judged as it arrives, so that one too long ends the synthesizer's host and never Core (`decode_from_host`).
 - [ ] With its feature, the test of the old fix 3ebb7be05 (a cancel that wakes a synthesizer's driver).
 - [ ] The synthesizer interface covers changes of language, rate, volume and phonemes within an utterance, before it is published.
 

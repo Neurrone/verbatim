@@ -100,6 +100,9 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 
 ### Verbatim's work
 
+- [ ] First, with the text interface: an offset in UTF-16 units and one in bytes are types of their own, so that one cannot be given for the other.
+- [ ] A selected text is either whole or known to be cut, with its count of characters, so that a cut one is never said as if it were whole: 200 family emoji selected are said today as 163 (`MAX_SELECTION_TEXT_BYTES`, `crates/deterministic/verbatim-model/src/text.rs`), where NVDA says how many characters are selected. It changes a recorded answer.
+- [ ] Which keys are really sent to the application is decided in a logic crate, from a recorded answer of which keys are down, so that a replay can explain a modifier key that stays down (`crates/verbatim-core-live/src/strokes.rs`).
 - [ ] A rich edit control read through its own object model (`ITextDocument`) alone, as NVDA reads it whenever it can get the model (`nvda/source/NVDAObjects/window/edit.py:1041`); where the model cannot be had, its name and role are said with the error sound. Read by it: its paragraphs for Control+Up and Control+Down, its sentences for Alt+Up, Alt+Down and say-all, its embedded objects named, its alignment and links ([text](../parity/text.md), "TextInfo-equivalent layer").
 - [ ] Formatting in classic edit controls, plain and rich, as NVDA reads it.
   - The line number, when its setting is on (`nvda/source/textInfos/offsets.py:428`), is added to the answer of `ReadText`, which reads a plain edit control.
