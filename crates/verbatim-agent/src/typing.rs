@@ -14,7 +14,7 @@
 
 use std::io;
 
-use verbatim_win32::keyboard::{KeyInput, send_all};
+use verbatim_win32::keyboard::KeyInput;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW, VIRTUAL_KEY, VK_LCONTROL, VK_LMENU,
     VK_LSHIFT, VkKeyScanExW,
@@ -182,7 +182,7 @@ fn send(characters: &[Vec<Stroke>], first: u64, layout: HKL) -> io::Result<()> {
             }
         })
         .collect();
-    send_all(&inputs)
+    crate::keys::send_whole(&inputs)
 }
 
 #[cfg(test)]

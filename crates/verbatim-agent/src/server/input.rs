@@ -7,9 +7,10 @@ use std::time::Duration;
 use verbatim_input::combo::{KeyTransition, ParsedCombo, parse_all, parse_key};
 use verbatim_input::harness;
 use verbatim_input::keys::KeyName;
-use verbatim_win32::keyboard::{KeyInput, send_all};
+use verbatim_win32::keyboard::KeyInput;
 
 use super::NEXT_INPUT;
+use crate::keys::send_whole;
 use crate::protocol::ReplyPayload;
 use crate::typing;
 
@@ -120,10 +121,10 @@ pub(super) fn repeat_key(
 ///
 /// # Errors
 ///
-/// As [`send_all`].
+/// As [`send_whole`].
 pub(super) fn inject_transition(key: KeyName, up: bool, number: Option<u64>) -> io::Result<()> {
     let extra = number.map_or(0, |number| numbered_as(number, true));
-    send_all(&[KeyInput::key(key.vk, key.extended, up, extra)])
+    send_whole(&[KeyInput::key(key.vk, key.extended, up, extra)])
 }
 
 /// Sends every one of `combos` with one `SendInput`, in order, numbered for the
@@ -133,7 +134,7 @@ pub(super) fn inject_transition(key: KeyName, up: bool, number: Option<u64>) -> 
 ///
 /// # Errors
 ///
-/// As [`send_all`], and when the numbers would pass `u64`'s range, before
+/// As [`send_whole`], and when the numbers would pass `u64`'s range, before
 /// anything is sent.
 fn inject_numbered(combos: &[ParsedCombo], first: u64) -> io::Result<u64> {
     let last = u64::try_from(combos.len())
@@ -146,7 +147,7 @@ fn inject_numbered(combos: &[ParsedCombo], first: u64) -> io::Result<u64> {
                 combos.len()
             ))
         })?;
-    send_all(&numbered(combos, first))?;
+    send_whole(&numbered(combos, first))?;
     Ok(last)
 }
 
