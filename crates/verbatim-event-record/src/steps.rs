@@ -9,11 +9,13 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
-    AGENT_PROTOCOL_VERSION, ForegroundOutcome, Frame, ReplyPayload, Request, RequestEnvelope,
+    AGENT_PROTOCOL_VERSION, ForegroundOutcome, Frame, KeysTo, ReplyPayload, Request,
+    RequestEnvelope, WindowInfo,
 };
 use verbatim_control_protocol::{MessageReader, write_message};
 use verbatim_input::combo::parse_all;
 
+use crate::target::Target;
 use crate::writer::{EarlyEnd, Reason};
 
 /// How long a `--steps` run goes on recording after its last step.
@@ -147,15 +149,59 @@ impl Agent {
         ))
     }
 
-    /// Runs one step that goes through the agent.
-    fn run(&mut self, step: &Step) -> io::Result<()> {
+    /// Runs one step that goes through the agent, sending its keys only while
+    /// `target` is in front, as a capture of NVDA's speech does.
+    fn run(&mut self, step: &Step, target: Target) -> io::Result<()> {
+        let keys_to = |agent: &mut Self| -> io::Result<KeysTo> {
+            let ReplyPayload::ForegroundInfo(info) = agent.request(Request::ForegroundInfo)? else {
+                return Err(io::Error::other("the agent did not say what is in front"));
+            };
+            in_front(target, info.foreground.as_ref()).map_err(io::Error::other)
+        };
         let request = match step {
-            Step::Press(keys) => Request::SendKeys { keys: keys.clone() },
-            Step::Type(text) => Request::TypeText { text: text.clone() },
+            Step::Press(keys) => Request::SendKeys {
+                keys: keys.clone(),
+                to: keys_to(self)?,
+            },
+            Step::Type(text) => Request::TypeText {
+                text: text.clone(),
+                to: keys_to(self)?,
+            },
             Step::Pause(_) => return Ok(()),
         };
         self.request(request).map(drop)
     }
+}
+
+/// Where a step's keys go while `front` is in front: to it, when it responds and
+/// is the recorded window, a dialog of that, or, where a process is recorded, any
+/// window of it. Why no key is sent, otherwise: one sent to another window acts
+/// on whatever that is, and one sent to a window that does not respond waits
+/// unread and goes to whichever is in front when it is read.
+fn in_front(target: Target, front: Option<&WindowInfo>) -> Result<KeysTo, String> {
+    let Some(front) = front else {
+        return Err("no window is in front, so no key was sent".to_owned());
+    };
+    let recorded = match target {
+        Target::Process(pid) => front.pid == pid,
+        Target::Window { hwnd, .. } => {
+            let window = u64::from_ne_bytes(hwnd.to_ne_bytes());
+            front.window == window || front.root_owner == window
+        }
+    };
+    if !recorded {
+        return Err(format!(
+            "the window in front is {:?} of {} (window {:#x}), not what is recorded, so no key was sent",
+            front.title, front.image, front.window
+        ));
+    }
+    if front.hung {
+        return Err(format!(
+            "the window in front, {:?} of {}, is not responding, so no key was sent",
+            front.title, front.image
+        ));
+    }
+    Ok(KeysTo::Window(front.window))
 }
 
 /// The running Steps thread, as main ends it.
@@ -175,7 +221,8 @@ impl StepsThread {
     }
 }
 
-/// Starts the Steps thread: `steps` run in order on `agent`, and two
+/// Starts the Steps thread: `steps` run in order on `agent`, each while `target`
+/// is in front, and two
 /// seconds after the last the recording ends early with
 /// [`Reason::StepsFinished`], unless main has ended the thread first.
 ///
@@ -185,6 +232,7 @@ impl StepsThread {
 pub(crate) fn spawn(
     agent: Agent,
     steps: Vec<Step>,
+    target: Target,
     early: Arc<EarlyEnd>,
 ) -> Result<StepsThread, String> {
     let socket = agent
@@ -194,7 +242,7 @@ pub(crate) fn spawn(
     let (ended, end_received) = mpsc::channel();
     let join = thread::Builder::new()
         .name("verbatim-event-record-steps".to_owned())
-        .spawn(move || run_steps(agent, &steps, &end_received, &early))
+        .spawn(move || run_steps(agent, &steps, target, &end_received, &early))
         .map_err(|error| format!("could not start the steps thread: {error}"))?;
     Ok(StepsThread {
         ended,
@@ -217,7 +265,13 @@ fn ended_within(end_received: &Receiver<()>, wait: Duration) -> bool {
 }
 
 /// Runs the steps. Ended only by main, the steps' end, or a failure.
-fn run_steps(mut agent: Agent, steps: &[Step], end_received: &Receiver<()>, early: &EarlyEnd) {
+fn run_steps(
+    mut agent: Agent,
+    steps: &[Step],
+    target: Target,
+    end_received: &Receiver<()>,
+    early: &EarlyEnd,
+) {
     for step in steps {
         if has_ended(end_received) {
             return;
@@ -228,7 +282,7 @@ fn run_steps(mut agent: Agent, steps: &[Step], end_received: &Receiver<()>, earl
             }
             continue;
         }
-        if let Err(error) = agent.run(step) {
+        if let Err(error) = agent.run(step, target) {
             if !has_ended(end_received) {
                 early.end(Reason::StepFailed(error.to_string()));
             }
@@ -242,6 +296,8 @@ fn run_steps(mut agent: Agent, steps: &[Step], end_received: &Receiver<()>, earl
 
 #[cfg(test)]
 mod tests {
+    use verbatim_agent::protocol::ForegroundInfo;
+
     use super::*;
 
     #[test]
@@ -271,5 +327,82 @@ mod tests {
             refused.starts_with("step 1: ") && refused.contains("ctrl"),
             "{refused}"
         );
+    }
+
+    /// Keys go to what is recorded and nowhere else: the window or a dialog of it,
+    /// or any window of the recorded process, and only while it responds.
+    #[test]
+    fn a_step_s_keys_go_only_to_what_is_recorded() {
+        let front = |window, root_owner, pid, hung| WindowInfo {
+            window,
+            pid,
+            title: "a window".to_owned(),
+            class: "Test".to_owned(),
+            image: "test.exe".to_owned(),
+            cloaked: false,
+            minimized: false,
+            hung,
+            no_activate: false,
+            hidden: false,
+            root_owner,
+        };
+        let recorded = Target::Window { hwnd: 7, pid: 1 };
+        let goes = |target, front: &WindowInfo| in_front(target, Some(front)).ok();
+        assert_eq!(
+            goes(recorded, &front(7, 7, 1, false)),
+            Some(KeysTo::Window(7))
+        );
+        let dialog = front(8, 7, 1, false);
+        assert_eq!(goes(recorded, &dialog), Some(KeysTo::Window(8)));
+        // Another window of the same process, as a folder's of the person's is.
+        let another = front(9, 9, 1, false);
+        assert_eq!(goes(recorded, &another), None);
+        assert_eq!(goes(Target::Process(1), &another), Some(KeysTo::Window(9)));
+        assert_eq!(goes(Target::Process(2), &another), None);
+        assert_eq!(goes(recorded, &front(7, 7, 1, true)), None);
+        assert_eq!(in_front(recorded, None).ok(), None);
+    }
+
+    /// A step sends no key once another window is in front: the agent, here the
+    /// test's end of the connection, is asked what is and for nothing more.
+    #[test]
+    fn a_step_sends_nothing_while_another_window_is_in_front() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+        let address = listener.local_addr().expect("an address").to_string();
+        let asked = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accepts");
+            let reading = stream.try_clone().expect("clones");
+            let mut reader = MessageReader::new(BufReader::new(reading));
+            let mut asked = Vec::new();
+            while let Ok(Some(RequestEnvelope { id, request })) = reader.read() {
+                let payload = match &request {
+                    Request::Hello { protocol_version } => ReplyPayload::Hello {
+                        protocol_version: *protocol_version,
+                    },
+                    Request::ForegroundInfo => ReplyPayload::ForegroundInfo(ForegroundInfo {
+                        foreground: None,
+                        windows: Vec::new(),
+                    }),
+                    _ => ReplyPayload::Done,
+                };
+                asked.push(request);
+                write_message(&mut stream, &Frame::Reply { to: id, payload }).expect("answers");
+            }
+            asked
+        });
+        let mut agent = Agent::connect(&address).expect("connects");
+        let target = Target::Window { hwnd: 7, pid: 1 };
+        for step in [
+            Step::Press(vec!["delete".to_owned()]),
+            Step::Type("a".to_owned()),
+        ] {
+            agent.run(&step, target).expect_err("nothing is in front");
+        }
+        drop(agent);
+        let asked = asked.join().expect("the agent's end");
+        let sent = asked
+            .iter()
+            .any(|request| !matches!(request, Request::Hello { .. } | Request::ForegroundInfo));
+        assert!(!sent, "{asked:?}");
     }
 }

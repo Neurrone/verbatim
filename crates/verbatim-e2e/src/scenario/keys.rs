@@ -3,10 +3,13 @@
 use std::io;
 use std::time::Duration;
 
+use verbatim_agent::protocol::KeysTo;
+
 use super::{Reader, ScenarioRun, VerbatimRun, VerbatimState};
 
 impl ScenarioRun {
-    /// Injects real key strokes through the agent, which numbers each one,
+    /// Injects real key strokes through the agent, where `to` is in front, which
+    /// numbers each one,
     /// so Verbatim can say when it has handled it; each entry is a
     /// plus-joined combination such as `shift+tab`. Every utterance heard
     /// so far must have been asserted first.
@@ -18,25 +21,25 @@ impl ScenarioRun {
     /// # Panics
     ///
     /// Panics if the speech connection has failed.
-    pub fn send_keys(&mut self, keys: &[&str]) -> io::Result<()> {
+    pub fn send_keys(&mut self, keys: &[&str], to: KeysTo) -> io::Result<()> {
         self.speech.collect_arrived();
         self.timeline.push_keys(keys);
         let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
-        self.last_input = Some(self.agent.send_keys(&keys)?);
+        self.last_input = Some(self.agent.send_keys(&keys, to)?);
         Ok(())
     }
 
     /// Presses the keys of `combination`, such as `shift+tab`, down in their
-    /// order, until [`Self::release_keys`].
+    /// order, each where `to` is in front, until [`Self::release_keys`].
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails; those that went down are released as
     /// the run ends ([`Self::release_all`]).
-    pub(crate) fn hold_keys(&mut self, combination: &str) -> io::Result<()> {
+    pub(crate) fn hold_keys(&mut self, combination: &str, to: KeysTo) -> io::Result<()> {
         self.timeline.push_keys(&[combination]);
         for key in combination.split('+') {
-            self.last_input = Some(self.agent.press_key(key)?);
+            self.last_input = Some(self.agent.press_key(key, to)?);
             self.keys_down.push(key.to_owned());
         }
         Ok(())
@@ -86,6 +89,7 @@ impl ScenarioRun {
     }
 
     /// Types one character as real key presses through the agent's `TypeText`,
+    /// where `to` is in front,
     /// mapped to its key and shift state in the foreground window's keyboard
     /// layout, and numbered like a key stroke.
     ///
@@ -96,9 +100,12 @@ impl ScenarioRun {
     /// # Panics
     ///
     /// Panics if the speech connection has failed.
-    pub(crate) fn type_character(&mut self, character: char) -> io::Result<()> {
+    pub(crate) fn type_character(&mut self, character: char, to: KeysTo) -> io::Result<()> {
         self.speech.collect_arrived();
-        self.last_input = Some(self.agent.type_text(character.encode_utf8(&mut [0; 4]))?);
+        self.last_input = Some(
+            self.agent
+                .type_text(character.encode_utf8(&mut [0; 4]), to)?,
+        );
         Ok(())
     }
 
@@ -145,7 +152,8 @@ impl ScenarioRun {
     /// ([`AgentClient::repeat_key`](crate::agent_client::AgentClient::repeat_key)):
     /// its press, `repeats` more presses, the first `delay` after it and
     /// then `interval` apart, and its release `interval` after the
-    /// last, noted on the timeline once sent. Returns the first press's and
+    /// last, each press only where `to` is in front, noted on the timeline once
+    /// sent. Returns the first press's and
     /// the release's numbers.
     ///
     /// # Errors
@@ -161,11 +169,12 @@ impl ScenarioRun {
         delay: Duration,
         interval: Duration,
         repeats: u32,
+        to: KeysTo,
     ) -> io::Result<(u64, u64)> {
         self.speech.collect_arrived();
         self.timeline
             .push_keys(&[&format!("hold {key} with {repeats} repeats")]);
-        let last = self.agent.repeat_key(key, delay, interval, repeats)?;
+        let last = self.agent.repeat_key(key, delay, interval, repeats, to)?;
         self.timeline.push_keys(&[&format!("released {key}")]);
         self.last_input = Some(last);
         Ok((last - u64::from(repeats) - 1, last))

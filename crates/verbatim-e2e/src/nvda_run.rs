@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use verbatim_agent::protocol::KeysTo;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_guardian_live::before::{InstanceWait, instance_name, wait_free};
 use verbatim_scenario::files::{self, Found};
@@ -331,14 +332,14 @@ impl scenario_file::Reader for Stepped<'_> {
     /// or, now and then, not at all (`keyboardHandler.py`,
     /// `KeyboardInputGesture.send`). A gesture with NVDA's own key is passed
     /// on to nobody.
-    fn press(&mut self, scenario: &mut ScenarioRun, keys: &Keys) -> io::Result<()> {
+    fn press(&mut self, scenario: &mut ScenarioRun, keys: &Keys, to: KeysTo) -> io::Result<()> {
         let pressed = keys.pressed();
         if keys.count() == 1 || keys.is_gesture() {
-            return scenario.send_keys(&[&pressed]);
+            return scenario.send_keys(&[&pressed], to);
         }
         self.nvda.take_arrived()?;
         let from = self.nvda.log.0.len();
-        scenario.hold_keys(&pressed)?;
+        scenario.hold_keys(&pressed, to)?;
         self.nvda.passed_on(from)?;
         scenario.release_keys(&pressed)
     }

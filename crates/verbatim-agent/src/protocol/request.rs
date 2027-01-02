@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 61;
+pub const AGENT_PROTOCOL_VERSION: u32 = 62;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -20,6 +20,20 @@ pub struct RequestEnvelope {
     pub id: u64,
     /// The request.
     pub request: Request,
+}
+
+/// What must be in front for a key to be sent. The agent looks just before it
+/// sends one, since Windows has no call that sends keys to one window; a window
+/// that takes the foreground in the microseconds between still gets the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeysTo {
+    /// Anything, for what no window receives, such as a reader's own gesture,
+    /// which its keyboard hook takes.
+    AnyWindow,
+    /// The window of this handle, or one whose chain of owners has the same
+    /// root, as a dialog of it has ([`WindowInfo::root_owner`](super::window::WindowInfo::root_owner)).
+    /// With any other in front, the request fails and the key is not sent.
+    Window(u64),
 }
 
 /// A client request.
@@ -601,6 +615,8 @@ pub enum Request {
         /// Key strokes in order, each a plus-joined combination such as
         /// `shift+tab`.
         keys: Vec<String>,
+        /// What must be in front as they are sent, all at once.
+        to: KeysTo,
     },
     /// Presses one key down and leaves it down, such as `control` held
     /// while [`Request::SendKeys`] sends Shift+Tab, as a person holds
@@ -612,6 +628,9 @@ pub enum Request {
     PressKey {
         /// The key's name, one key, in the `SendKeys` vocabulary.
         key: String,
+        /// What must be in front as it is pressed. Its release goes wherever
+        /// it may, since a key that is down must come up.
+        to: KeysTo,
     },
     /// Releases a key [`Request::PressKey`] pressed on this connection;
     /// refused for a key it does not hold. Answered by
@@ -638,13 +657,16 @@ pub enum Request {
     TypeText {
         /// The text to type.
         text: String,
+        /// What must be in front as it is typed, all at once.
+        to: KeysTo,
     },
     /// Holds one key down as a keyboard's auto-repeat does: its press, then
     /// `repeats` more presses with no release between them, the first
     /// `delay_us` after the press and each later one `interval_us` after the
     /// one before, then its release `interval_us` after the last, each
     /// numbered for the harness like a key stroke and timed by a
-    /// high-resolution waitable timer. Answered by
+    /// high-resolution waitable timer. Where `to` is not in front at one of
+    /// the presses, the key is released at once and the request fails. Answered by
     /// [`ReplyPayload::KeysSent`](super::reply::ReplyPayload::KeysSent), with the release's number, once the
     /// release is sent.
     RepeatKey {
@@ -657,6 +679,8 @@ pub enum Request {
         interval_us: u64,
         /// How many presses follow the first before the release.
         repeats: u32,
+        /// What must be in front, looked at again before each press.
+        to: KeysTo,
     },
     /// Asks the agent to stop speaking this protocol on this connection and
     /// instead relay raw bytes to and from Verbatim's control-plane named

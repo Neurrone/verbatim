@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::WindowInfo;
+use verbatim_agent::protocol::{KeysTo, WindowInfo};
 use verbatim_scenario::files::Found;
 use verbatim_scenario::scenario::{Action, Evidence, Fault, Keys, Step};
 
@@ -178,7 +178,7 @@ impl Windows {
 
     /// Does `action`. This alone sends a scenario's input, and only where
     /// [`Self::may_send`] says it may go, asked before each combination and each
-    /// character.
+    /// character, and held to by the agent as it sends it.
     fn act(
         &mut self,
         action: &Action,
@@ -205,19 +205,19 @@ impl Windows {
                 let ask = |scenario: &mut ScenarioRun, keys: &&Keys| {
                     self.may_send(Taker::of(keys), scenario)
                 };
-                one_by_one(scenario, keys, ask, |scenario, keys| {
-                    reader.press(scenario, keys)
+                one_by_one(scenario, keys, ask, |scenario, keys, to| {
+                    reader.press(scenario, keys, to)
                 })
             }
             Action::Hold(key, times) => {
-                self.may_send(Taker::Window, scenario)?;
+                let to = self.may_send(Taker::Window, scenario)?;
                 scenario
-                    .repeat_key(&key.pressed(), REPEAT_DELAY, REPEAT_INTERVAL, times - 1)
+                    .repeat_key(&key.pressed(), REPEAT_DELAY, REPEAT_INTERVAL, times - 1, to)
                     .map(drop)
             }
             Action::KeyDown(key) => {
-                self.may_send(Taker::of(key.alone()), scenario)?;
-                scenario.hold_keys(&key.alone().pressed())
+                let to = self.may_send(Taker::of(key.alone()), scenario)?;
+                scenario.hold_keys(&key.alone().pressed(), to)
             }
             // Wherever it goes, since a key that is down must come up.
             Action::KeyUp(key) => scenario.release_keys(&key.alone().pressed()),
@@ -230,7 +230,7 @@ impl Windows {
             }
             Action::Type(text) => {
                 // The text is looked up in the layout of the window in front.
-                self.may_send(Taker::Window, scenario)?;
+                self.may_send(Taker::Window, scenario).map(drop)?;
                 scenario.start_typing(text)?;
                 let ask =
                     |scenario: &mut ScenarioRun, _: &char| self.may_send(Taker::Window, scenario);
@@ -260,37 +260,38 @@ impl Windows {
             .ok_or_else(|| io::Error::other(format!("{fixture} opened no window")))
     }
 
-    /// Whether input that `taker` takes may be sent: while a window that an
-    /// `await-front` step found is in front, and otherwise while one of the opened
-    /// windows, a dialog of one or a window of the reader's own process is in
-    /// front; in a scenario that opens none,
+    /// Where input that `taker` takes may be sent: to the window in front while
+    /// it is one that an `await-front` step found, and otherwise while it is one
+    /// of the opened windows, a dialog of one or a window of the reader's own
+    /// process; in a scenario that opens none,
     /// of the reader's own windows, a reader gesture whatever is in front,
     /// Alt+Tab while [`Self::may_switch`] says so, and other input once a window
     /// of the reader's own process is in front, waited for up to the window
-    /// bound.
-    fn may_send(&self, taker: Taker, scenario: &mut ScenarioRun) -> io::Result<()> {
-        if self.awaited_in_front(scenario)? {
-            return Ok(());
+    /// bound. The agent is told that window, but for a gesture, which the
+    /// reader's hook takes before any window could.
+    fn may_send(&self, taker: Taker, scenario: &mut ScenarioRun) -> io::Result<KeysTo> {
+        let front = scenario.agent().foreground_info()?.foreground;
+        let own = scenario.own_windows();
+        if let Some(front) = &front {
+            let is_own = || front.image.eq_ignore_ascii_case(own);
+            let is_opened = || is_own() || self.among_opened(Some(front)).is_ok();
+            if self.is_awaited(front) || (!self.opened.is_empty() && is_opened()) {
+                return Ok(match taker {
+                    Taker::Reader => KeysTo::AnyWindow,
+                    Taker::Windows | Taker::Window => to(front),
+                });
+            }
         }
         if !self.opened.is_empty() {
-            let front = scenario.agent().foreground_info()?.foreground;
-            let own = scenario.own_windows();
-            if front.is_some_and(|front| front.image.eq_ignore_ascii_case(own)) {
-                return Ok(());
-            }
-            return self.in_front(scenario).map(drop);
+            return Err(elsewhere(front.as_ref()));
         }
         match taker {
-            Taker::Reader => Ok(()),
-            Taker::Windows => {
-                let front = scenario.agent().foreground_info()?.foreground;
-                if self.may_switch(front.as_ref(), scenario.own_windows()) {
-                    Ok(())
-                } else {
-                    Err(elsewhere(front.as_ref()))
-                }
-            }
-            Taker::Window => scenario.await_own_window(),
+            Taker::Reader => Ok(KeysTo::AnyWindow),
+            Taker::Windows => match &front {
+                Some(window) if self.may_switch(Some(window), own) => Ok(to(window)),
+                _ => Err(elsewhere(front.as_ref())),
+            },
+            Taker::Window => scenario.await_own_window().map(|front| to(&front)),
         }
     }
 
@@ -324,33 +325,44 @@ impl Windows {
     /// as it is and then "(Not Responding)".
     fn in_front(&self, scenario: &mut ScenarioRun) -> io::Result<&Window> {
         let front = scenario.agent().foreground_info()?.foreground;
-        let owner = front.as_ref().map(|front| front.root_owner);
+        self.among_opened(front.as_ref())
+    }
+
+    /// [`Self::in_front`], where `front` is.
+    fn among_opened(&self, front: Option<&WindowInfo>) -> io::Result<&Window> {
+        let owner = front.map(|front| front.root_owner);
         let mut windows = self.opened.iter();
-        let ghost = front.as_ref().filter(|front| front.class == "Ghost");
+        let ghost = front.filter(|front| front.class == "Ghost");
         windows
             .find(|window| {
                 Some(window.root_owner) == owner
                     || ghost.is_some_and(|ghost| ghost.title.contains(&window.title))
             })
-            .ok_or_else(|| elsewhere(front.as_ref()))
+            .ok_or_else(|| elsewhere(front))
     }
 }
 
-/// Sends each of `inputs` to `target` with `send`, once `ask` has let it go: a window
+/// Input to the window `front`, and to a dialog of it or what it is a dialog of,
+/// if that comes to the front before the input is sent.
+const fn to(front: &WindowInfo) -> KeysTo {
+    KeysTo::Window(front.root_owner)
+}
+
+/// Sends each of `inputs` to `target` with `send`, once `ask` has said where it goes: a window
 /// can close by itself between two, and the rest would go to the one behind it.
 ///
 /// # Errors
 ///
 /// Returns the first error of either, with nothing after it asked for or sent.
-fn one_by_one<Target, Input>(
+fn one_by_one<Target, Input, To>(
     target: &mut Target,
     inputs: impl IntoIterator<Item = Input>,
-    mut ask: impl FnMut(&mut Target, &Input) -> io::Result<()>,
-    mut send: impl FnMut(&mut Target, Input) -> io::Result<()>,
+    mut ask: impl FnMut(&mut Target, &Input) -> io::Result<To>,
+    mut send: impl FnMut(&mut Target, Input, To) -> io::Result<()>,
 ) -> io::Result<()> {
     for input in inputs {
-        ask(target, &input)?;
-        send(target, input)?;
+        let to = ask(target, &input)?;
+        send(target, input, to)?;
     }
     Ok(())
 }
@@ -468,10 +480,15 @@ mod tests {
                     Err(elsewhere(None))
                 }
             };
-            let ended = one_by_one(&mut windows, "text".chars(), ask, |windows, character| {
-                windows.sent.push(character);
-                Ok(())
-            });
+            let ended = one_by_one(
+                &mut windows,
+                "text".chars(),
+                ask,
+                |windows, character, ()| {
+                    windows.sent.push(character);
+                    Ok(())
+                },
+            );
             (ended.is_ok(), windows.sent)
         };
         assert_eq!(sent(0), (false, String::new()));

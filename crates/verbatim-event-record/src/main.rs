@@ -93,7 +93,8 @@ struct RecordArgs {
     /// The file written, `verbatim-events-<UTC time>.jsonl` by default.
     #[arg(long)]
     output: Option<PathBuf>,
-    /// A file of steps run through the end-to-end agent while recording.
+    /// A file of steps run through the end-to-end agent while recording. A step
+    /// whose keys would go to a window that is not recorded ends the recording.
     #[arg(long)]
     steps: Option<PathBuf>,
     /// The agent's host and port, used only with `--steps`.

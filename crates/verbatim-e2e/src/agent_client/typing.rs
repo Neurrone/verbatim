@@ -3,22 +3,24 @@
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::{Frame, ReplyPayload, Request};
+use verbatim_agent::protocol::{Frame, KeysTo, ReplyPayload, Request};
 
 use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
-    /// Injects real OS key strokes on the agent's machine, each a plus-joined
+    /// Injects real OS key strokes on the agent's machine, where `to` is in
+    /// front, each a plus-joined
     /// combination such as `shift+tab`, each numbered for the harness's
     /// barrier. Returns the last stroke's number.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, including when a key name is
-    /// unknown, in which case nothing was sent.
-    pub fn send_keys(&mut self, keys: &[String]) -> io::Result<u64> {
+    /// unknown or another window is in front, in which case nothing was sent.
+    pub fn send_keys(&mut self, keys: &[String], to: KeysTo) -> io::Result<u64> {
         match self.request(Request::SendKeys {
             keys: keys.to_vec(),
+            to,
         })? {
             Frame::Reply {
                 payload: ReplyPayload::KeysSent { input },
@@ -30,7 +32,8 @@ impl AgentClient {
         }
     }
 
-    /// Presses `key`, one key such as `control`, down on the agent's machine and
+    /// Presses `key`, one key such as `control`, down on the agent's machine,
+    /// where `to` is in front, and
     /// leaves it down until [`AgentClient::release_key`] releases it, or
     /// the connection ends, when the agent releases it. Numbered for the
     /// harness's barrier; returns its number.
@@ -38,10 +41,12 @@ impl AgentClient {
     /// # Errors
     ///
     /// Returns an error if the request fails, including when the key name
-    /// is unknown or the key is already held on this connection.
-    pub fn press_key(&mut self, key: &str) -> io::Result<u64> {
+    /// is unknown, the key is already held on this connection or another
+    /// window is in front.
+    pub fn press_key(&mut self, key: &str, to: KeysTo) -> io::Result<u64> {
         match self.request(Request::PressKey {
             key: key.to_owned(),
+            to,
         })? {
             Frame::Reply {
                 payload: ReplyPayload::KeysSent { input },
@@ -95,7 +100,8 @@ impl AgentClient {
         }
     }
 
-    /// Types `text` on the agent's machine as real key presses, each character mapped
+    /// Types `text` on the agent's machine, where `to` is in front, as real key
+    /// presses, each character mapped
     /// to its key and shift state in the foreground window's keyboard
     /// layout and numbered for the harness's barrier. Returns the last
     /// character's number.
@@ -103,10 +109,12 @@ impl AgentClient {
     /// # Errors
     ///
     /// Returns an error if the request fails, including when a character
-    /// cannot be typed in that layout, in which case nothing was typed.
-    pub fn type_text(&mut self, text: &str) -> io::Result<u64> {
+    /// cannot be typed in that layout or another window is in front, in which
+    /// case nothing was typed.
+    pub fn type_text(&mut self, text: &str, to: KeysTo) -> io::Result<u64> {
         match self.request(Request::TypeText {
             text: text.to_owned(),
+            to,
         })? {
             Frame::Reply {
                 payload: ReplyPayload::TextTyped { input },
@@ -120,19 +128,22 @@ impl AgentClient {
 
     /// Holds `key` down with auto-repeat (`Request::RepeatKey`): its press,
     /// `repeats` more presses, the first `delay` after it and then
-    /// `interval` apart, and its release `interval` after the last.
+    /// `interval` apart, and its release `interval` after the last, each press
+    /// only where `to` is in front.
     /// Returns the release's number.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, including when the key name
-    /// is unknown, in which case nothing was sent.
+    /// is unknown, in which case nothing was sent, or when another window came
+    /// to the front, in which case the key is up again.
     pub fn repeat_key(
         &mut self,
         key: &str,
         delay: Duration,
         interval: Duration,
         repeats: u32,
+        to: KeysTo,
     ) -> io::Result<u64> {
         let wait = delay.saturating_add(interval.saturating_mul(repeats));
         match self.request_waiting(
@@ -141,6 +152,7 @@ impl AgentClient {
                 delay_us: micros(delay),
                 interval_us: micros(interval),
                 repeats,
+                to,
             },
             wait,
         )? {

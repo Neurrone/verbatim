@@ -29,7 +29,7 @@ pub use reply::{
     AbandonedWindows, EventOutcome, Frame, KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd,
     ProcessExit, ProcessInfo, ProcessState, ReplyPayload, SessionInfo,
 };
-pub use request::{AGENT_PROTOCOL_VERSION, Request, RequestEnvelope};
+pub use request::{AGENT_PROTOCOL_VERSION, KeysTo, Request, RequestEnvelope};
 pub use window::{
     ForegroundInfo, ForegroundOutcome, MinimizeOutcome, TaskbarCommand, WindowCondition, WindowInfo,
 };

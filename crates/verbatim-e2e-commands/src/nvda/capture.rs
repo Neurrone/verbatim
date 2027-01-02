@@ -4,7 +4,7 @@ use std::time::Instant;
 use std::{io, thread};
 
 use serde_json::json;
-use verbatim_agent::protocol::{WindowCondition, WindowInfo};
+use verbatim_agent::protocol::{KeysTo, WindowCondition, WindowInfo};
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{Frame, Request};
 use verbatim_e2e::agent_client::AgentClient;
@@ -116,15 +116,20 @@ fn run_step(
             // Each key of a comma-joined step is checked and pressed on
             // its own.
             for key in keys.split(',') {
-                send_checked(agent, *target, step, key, &mut notes, |agent| {
-                    agent.send_keys(&[key.to_owned()]).map(drop)
+                send_checked(agent, *target, step, key, &mut notes, |agent, to| {
+                    agent.send_keys(&[key.to_owned()], to).map(drop)
                 })?;
             }
         }
         Step::Batch(keys) => {
-            send_checked(agent, *target, step, &keys.join(","), &mut notes, |agent| {
-                agent.send_keys(keys).map(drop)
-            })?;
+            send_checked(
+                agent,
+                *target,
+                step,
+                &keys.join(","),
+                &mut notes,
+                |agent, to| agent.send_keys(keys, to).map(drop),
+            )?;
         }
         Step::Launch { program, args, how } => {
             match how {
@@ -179,14 +184,14 @@ fn run_step(
             // One character at a time, each checked just before it.
             for character in text.chars() {
                 let character = character.to_string();
-                send_checked(agent, *target, step, &character, &mut notes, |agent| {
-                    agent.type_text(&character).map(drop)
+                send_checked(agent, *target, step, &character, &mut notes, |agent, to| {
+                    agent.type_text(&character, to).map(drop)
                 })?;
             }
         }
         Step::Hold(key) => {
-            send_checked(agent, *target, step, key, &mut notes, |agent| {
-                agent.press_key(key).map(drop)
+            send_checked(agent, *target, step, key, &mut notes, |agent, to| {
+                agent.press_key(key, to).map(drop)
             })?;
             held.push(key.clone());
         }
@@ -271,7 +276,7 @@ fn named(window: &WindowInfo, image: &str, title: Option<&str>) -> bool {
 
 /// Sends one key or character of `step`, `what`, with `send`, just after
 /// checking that the capture's window, `target` by its handle, is in front
-/// and responding. When that window was not yet shown, as a dialog in
+/// and responding, which the agent looks at again as it sends it. When that window was not yet shown, as a dialog in
 /// front before its show is, notes whether it was still not shown once the
 /// key was sent: the evidence that the key came before the show.
 fn send_checked(
@@ -280,10 +285,10 @@ fn send_checked(
     step: &Step,
     what: &str,
     notes: &mut Vec<String>,
-    send: impl FnOnce(&mut AgentClient) -> io::Result<()>,
+    send: impl FnOnce(&mut AgentClient, KeysTo) -> io::Result<()>,
 ) -> io::Result<()> {
     let window = require_in_front(agent, target, step)?;
-    send(agent)?;
+    send(agent, KeysTo::Window(window.window))?;
     if window.hidden {
         let after = agent.foreground_info()?.foreground;
         notes.push(hidden_note(what, window.window, after.as_ref()));

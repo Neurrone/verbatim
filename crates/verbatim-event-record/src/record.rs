@@ -246,7 +246,7 @@ fn start(options: Options) -> Result<Recording, String> {
     // A console control event during start-up has already ended the
     // recording, so no key is sent for it.
     if let (Some(agent), Some(steps), None) = (agent, parsed_steps, early.reason()) {
-        match steps::spawn(agent, steps, Arc::clone(&early)) {
+        match steps::spawn(agent, steps, target, Arc::clone(&early)) {
             Ok(thread) => recording.steps = Some(thread),
             Err(message) => recording.failed = Some(message),
         }

@@ -5,7 +5,7 @@ use std::io;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
-    LaunchEnd, ProcessExit, ProcessInfo, ProcessState, WindowCondition,
+    LaunchEnd, ProcessExit, ProcessInfo, ProcessState, WindowCondition, WindowInfo,
 };
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{Frame, Request};
@@ -170,24 +170,23 @@ impl ScenarioRun {
 
     /// Waits up to the window bound, on window events, for a window of the
     /// reader's own process to be in front, as a scenario of the reader's
-    /// own windows does before input that is not a reader gesture.
+    /// own windows does before input that is not a reader gesture, and returns
+    /// it.
     ///
     /// # Errors
     ///
     /// Returns an error if the wait fails or no such window came.
-    pub(crate) fn await_own_window(&mut self) -> io::Result<()> {
+    pub(crate) fn await_own_window(&mut self) -> io::Result<WindowInfo> {
         let image = self.images.own_windows;
         let condition = WindowCondition::ForegroundImage {
             image: image.to_owned(),
         };
         let (met, desktop) = self.agent.wait_for_window(condition, WINDOW_TIMEOUT)?;
-        if met {
-            Ok(())
-        } else {
-            Err(io::Error::other(format!(
-                "no window of {image} came in front within {WINDOW_TIMEOUT:?}, so nothing more was sent: {:?}",
-                desktop.foreground
-            )))
+        match desktop.foreground {
+            Some(front) if met => Ok(front),
+            front => Err(io::Error::other(format!(
+                "no window of {image} came in front within {WINDOW_TIMEOUT:?}, so nothing more was sent: {front:?}"
+            ))),
         }
     }
 

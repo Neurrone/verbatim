@@ -16,7 +16,7 @@ use verbatim_model::Pid;
 use super::*;
 use crate::process::test_child::{self, Role};
 use crate::process::test_launch::{TestLaunch, launching};
-use crate::protocol::{Frame, KillOutcome, KillReach, ProcessState, RequestEnvelope};
+use crate::protocol::{Frame, KeysTo, KillOutcome, KillReach, ProcessState, RequestEnvelope};
 
 /// Starts an agent listening on an ephemeral loopback port, pointed at
 /// `pipe_name`, and returns its address. The accept loop runs on a
@@ -356,7 +356,10 @@ fn type_text_refuses_text_it_cannot_type_over_the_wire() {
     let mut client = TestClient::greeted();
     let text = "echo\n".to_owned();
     let can = client.request(Request::CanType { text: text.clone() });
-    let typed = client.request(Request::TypeText { text });
+    let typed = client.request(Request::TypeText {
+        text,
+        to: KeysTo::AnyWindow,
+    });
     let message = "'\\n' is a control character; send named keys with SendKeys";
     for (to, frame) in [(2, can), (3, typed)] {
         let message = message.to_owned();
@@ -481,4 +484,35 @@ fn a_process_held_still_runs_again_once_its_connection_ends() {
         process::wait_for_exit(pid, Duration::from_secs(10)).expect("waits"),
         ProcessState::Exited { exit_code: Some(0) }
     );
+}
+
+/// A key for a window that is not in front is not sent. The handle is of no
+/// window, so that nothing reaches the desktop the test runs on.
+#[test]
+fn a_key_for_a_window_that_is_not_in_front_is_refused() {
+    let mut client = TestClient::greeted();
+    let to = KeysTo::Window(0);
+    // A line break cannot be typed, were it not refused.
+    let (key, text) = ("shift".to_owned(), "\n".to_owned());
+    let keys = vec![key.clone()];
+    for request in [
+        Request::SendKeys { keys, to },
+        Request::PressKey {
+            key: key.clone(),
+            to,
+        },
+        Request::TypeText { text, to },
+        Request::RepeatKey {
+            key,
+            delay_us: 0,
+            interval_us: 0,
+            repeats: 1,
+            to,
+        },
+    ] {
+        let Frame::Error { message, .. } = client.request(request.clone()) else {
+            panic!("{request:?} was carried out");
+        };
+        assert!(message.contains("was not in front"), "{message}");
+    }
 }

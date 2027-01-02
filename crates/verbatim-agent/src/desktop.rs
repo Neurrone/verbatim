@@ -59,6 +59,23 @@ pub fn foreground_info() -> ForegroundInfo {
     }
 }
 
+/// The handle of the window in front, 0 when none is.
+pub(crate) fn foreground_window() -> u64 {
+    // SAFETY: GetForegroundWindow has no preconditions.
+    unsafe { GetForegroundWindow() }.0 as u64
+}
+
+/// Whether `one` and `other` exist and are one window, or their chains of
+/// owners have one root, as those of a window and of its dialog have. Local.
+pub(crate) fn have_one_root_owner(one: u64, other: u64) -> bool {
+    let root = |window: u64| {
+        let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
+        // SAFETY: tolerates any handle, answering none for an invalid one.
+        unsafe { GetAncestor(window, GA_ROOTOWNER) }
+    };
+    !root(one).is_invalid() && root(one) == root(other)
+}
+
 /// Sends a close request to `window` while it is shown
 /// ([`shown_top_level_windows`]) and still owned by process `pid` with
 /// class `class`, and waits up to `timeout`, on window events

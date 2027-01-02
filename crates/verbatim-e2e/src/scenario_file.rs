@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use verbatim_agent::protocol::KeysTo;
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::held::{Held, Run, Said, spoken};
@@ -290,9 +291,9 @@ pub(crate) trait Reader {
     /// Waits for what the reader does of what the step did last.
     fn wait(&mut self, scenario: &mut ScenarioRun, after: After) -> io::Result<()>;
 
-    /// Presses one combination, its keys together.
-    fn press(&mut self, scenario: &mut ScenarioRun, keys: &Keys) -> io::Result<()> {
-        scenario.send_keys(&[&keys.pressed()])
+    /// Presses one combination, its keys together, where `to` is in front.
+    fn press(&mut self, scenario: &mut ScenarioRun, keys: &Keys, to: KeysTo) -> io::Result<()> {
+        scenario.send_keys(&[&keys.pressed()], to)
     }
 }
 

@@ -24,7 +24,7 @@ use crate::{
 };
 pub use connection::serve;
 use connection::{Connection, Dispatched};
-use input::{key_transition, repeat_key, send_keys, type_text};
+use input::{press_key, release_key, repeat_key, send_keys, type_text};
 
 /// The number the next key stroke or typed character the agent injects
 /// carries for the end-to-end harness (`verbatim_input::harness`), shared by
@@ -297,17 +297,24 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
         Request::ListFolders { path } => {
             files::list_folders(&path).map(|names| ReplyPayload::FileNames { names })
         }
-        Request::SendKeys { keys } => send_keys(&keys),
-        Request::PressKey { key } => key_transition(&mut connection.held, &key, false),
-        Request::ReleaseKey { key } => key_transition(&mut connection.held, &key, true),
+        Request::SendKeys { keys, to } => send_keys(&keys, to),
+        Request::PressKey { key, to } => press_key(&mut connection.held, &key, to),
+        Request::ReleaseKey { key } => release_key(&mut connection.held, &key),
         Request::CanType { text } => typing::can_type(&text).map(|()| ReplyPayload::Done),
-        Request::TypeText { text } => type_text(&text),
+        Request::TypeText { text, to } => type_text(&text, to),
         Request::RepeatKey {
             key,
             delay_us,
             interval_us,
             repeats,
-        } => repeat_key(&mut connection.held, &key, (delay_us, interval_us), repeats),
+            to,
+        } => repeat_key(
+            &mut connection.held,
+            &key,
+            (delay_us, interval_us),
+            repeats,
+            to,
+        ),
         Request::OpenControlTunnel => return Dispatched::Tunnel,
     })
 }

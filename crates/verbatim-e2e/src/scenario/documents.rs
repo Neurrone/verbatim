@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::io;
 
-use verbatim_agent::protocol::{ForegroundInfo, WindowCondition, WindowInfo};
+use verbatim_agent::protocol::{ForegroundInfo, KeysTo, WindowCondition, WindowInfo};
 
 use super::cleanup::{Closing, close_launch};
 use super::foreground::{
@@ -286,10 +286,10 @@ impl HarnessTab {
 /// handle.
 ///
 /// The title is read again just before the key, and none is sent when the
-/// harness's tab is no longer the one in front. What is left is the time from
-/// that read until Notepad takes the key: a tab or window that comes to the
-/// front within it, by a person's hand or Notepad's own, takes the key, since
-/// keys go to whatever is in front.
+/// harness's tab is no longer the one in front. What is left is a tab of the
+/// same window that comes to the front from that read until Notepad takes the
+/// key, by a person's hand or Notepad's own: it takes the key, since the agent
+/// looks only at which window is in front as it sends it.
 pub(super) fn close_notepad_tabs(agent: &mut AgentClient) -> io::Result<()> {
     let mut saved = HashSet::new();
     loop {
@@ -339,7 +339,7 @@ pub(super) fn close_notepad_tabs(agent: &mut AgentClient) -> io::Result<()> {
         };
         let title = desktop.foreground.map(|front| front.title);
         let title = title.unwrap_or_else(|| window.title.clone());
-        agent.send_keys(&[key.to_owned()])?;
+        agent.send_keys(&[key.to_owned()], KeysTo::Window(window.window))?;
         let (changed, desktop) = agent.wait_for_window(
             WindowCondition::NoneTitledExactly {
                 title: title.clone(),
