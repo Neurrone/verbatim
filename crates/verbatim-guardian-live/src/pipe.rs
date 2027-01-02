@@ -712,18 +712,15 @@ impl Client {
 }
 
 /// Whether `image`, that of the instance pipe's holder, and `own`, the
-/// launch's, are one file, by where Windows says each path leads: a program
+/// launch's, are one file: written alike, as at a usual start, which so opens
+/// no file to compare them, or leading to one path by what Windows says. A program
 /// started through a junction has the junction's path as its own and the real
 /// one as its image, and one started by a short path has the short one as both.
-/// Where either cannot be asked, the paths are compared as they are.
 #[must_use]
 pub fn same_file(image: &Path, own: &Path) -> bool {
     let leads = std::fs::canonicalize;
-    if let (Ok(image), Ok(own)) = (leads(image), leads(own)) {
-        same_path(&image, &own)
-    } else {
-        same_path(image, own)
-    }
+    same_path(image, own)
+        || matches!((leads(image), leads(own)), (Ok(image), Ok(own)) if same_path(&image, &own))
 }
 
 /// Whether two paths are written alike, without regard to the case of ASCII
