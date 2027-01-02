@@ -2,6 +2,7 @@
 //! for Core that hands each forwarded request to the test to answer or
 //! drop.
 
+mod leaving;
 mod speech;
 
 use std::fs::{File, OpenOptions};
@@ -36,6 +37,15 @@ fn pipe_name() -> String {
     )
 }
 
+/// The stand-in for Core, and what it is handed.
+fn core() -> (CoreSink, Receiver<Forwarded>) {
+    let (sink, forwarded) = mpsc::channel();
+    let core = Box::new(move |item| {
+        let _ = sink.send(item);
+    });
+    (core, forwarded)
+}
+
 /// A plane, and what it forwards to Core.
 struct Rig {
     name: String,
@@ -51,10 +61,7 @@ impl Rig {
     /// A plane of a Core whose hook is as `keyboard` says.
     fn of(keyboard: Keyboard) -> Self {
         let name = pipe_name();
-        let (sink, forwarded) = mpsc::channel();
-        let core: CoreSink = Box::new(move |item| {
-            let _ = sink.send(item);
-        });
+        let (core, forwarded) = core();
         let plane = ControlPlane::start(
             &name,
             keyboard,

@@ -145,21 +145,35 @@ impl Plane {
         matches!(self.life, Life::Finishing)
     }
 
-    /// Waits for a client on the instance `file`.
-    pub(super) fn accept(&mut self, file: PortFile) {
-        match PipeIo::new(0).connect(&file) {
-            Started::Pending(connect) => self.accepting = Accepting::Pending { file, connect },
-            Started::Done(..) => {
-                self.accepting = Accepting::Stopped;
-                self.connected(file);
+    /// Waits for a client on the instance `file`, or, where that fails, on a new one:
+    /// it fails for a client that connected to `file` and left before the wait. Only a
+    /// failure to make an instance ends the accepting.
+    pub(super) fn accept(&mut self, mut file: PortFile) {
+        loop {
+            match PipeIo::new(0).connect(&file) {
+                Started::Pending(connect) => {
+                    self.accepting = Accepting::Pending { file, connect };
+                    return;
+                }
+                Started::Done(..) => {
+                    self.accepting = Accepting::Stopped;
+                    self.connected(file);
+                    return;
+                }
+                Started::Failed(_, error) => {
+                    log::handled!(
+                        Category::Control,
+                        %error, "a control pipe instance could not wait for a client"
+                    );
+                }
             }
-            Started::Failed(_, error) => {
-                log::error!(
-                    Category::Control,
-                    %error, "the control pipe's instance could not wait for a client; accepting stops"
-                );
+            let Some(next) = self.instance() else {
                 self.accepting = Accepting::Stopped;
-            }
+                return;
+            };
+            // The last is dropped only now, so that the pipe never has no instance, for
+            // which a client would be told that it does not exist.
+            file = next;
         }
     }
 
@@ -198,20 +212,29 @@ impl Plane {
         }
     }
 
-    /// Makes a new instance for the next client.
+    /// Waits for the next client on a new instance.
     fn listen(&mut self) {
+        if let Some(file) = self.instance() {
+            self.accept(file);
+        }
+    }
+
+    /// A new instance for the next client: none once the plane is finishing, or where
+    /// it cannot be made.
+    fn instance(&mut self) -> Option<PortFile> {
         if matches!(self.life, Life::Finishing) {
-            return;
+            return None;
         }
         let made = pipe_handle(&self.name, &self.security, false)
             .and_then(|handle| self.port.associate(handle));
         match made {
-            Ok(file) => self.accept(file),
+            Ok(file) => Some(file),
             Err(error) => {
                 log::error!(
                     Category::Control,
                     %error, "a control pipe instance could not be made; accepting stops"
                 );
+                None
             }
         }
     }
@@ -240,8 +263,9 @@ impl Plane {
                             %error, "a control pipe instance's wait for a client ended"
                         );
                     }
-                    drop(file);
+                    // The new one first, as in `accept`.
                     self.listen();
+                    drop(file);
                 }
                 Err(connect) => self.accepting = Accepting::Pending { file, connect },
             }

@@ -28,6 +28,7 @@ mod serving;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
+use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -41,7 +42,7 @@ use verbatim_model::Pid;
 use verbatim_rule_types::ModuleName;
 
 pub use faults::{FAULTS_REFUSED, Keyboard, NO_HOOK};
-use pipe::{build_owner_only_security_descriptor, first_instance};
+use pipe::{SecurityDescriptor, build_owner_only_security_descriptor, first_instance};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
 use serving::{Accepting, History, Life, Plane, Synthesizer};
@@ -147,6 +148,18 @@ impl ControlPlane {
     ) -> io::Result<Self> {
         let security = build_owner_only_security_descriptor()?;
         let first = first_instance(name, &security, recorder)?;
+        Self::start_on(first, name, security, keyboard, core)
+    }
+
+    /// Starts the plane's thread on `first`, the first instance of the pipe `name`, whose
+    /// others `security` guards too.
+    fn start_on(
+        first: OwnedHandle,
+        name: &str,
+        security: SecurityDescriptor,
+        keyboard: Keyboard,
+        core: CoreSink,
+    ) -> io::Result<Self> {
         let (started, start) = mpsc::channel();
         let (ending, ended) = mpsc::channel::<Never>();
         log::info!(Category::Control, pipe = name, "control plane listening");
