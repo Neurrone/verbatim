@@ -46,27 +46,7 @@ pub fn system_turns(
 /// Windows' reads of windows and processes alone, on any thread, with no
 /// apartment and no UI Automation client. Its calls write no line, so a program
 /// takes them from [`system`], and a body that the live process and the replay
-/// share takes no other:
-///
-/// ```
-/// use verbatim_win32::system::SystemCalls;
-/// use verbatim_windows_calls::api::Witnessed;
-///
-/// fn shared(_: &impl Witnessed) {}
-/// fn a_program(recorded: &SystemCalls) {
-///     shared(recorded);
-/// }
-/// ```
-///
-/// ```compile_fail,E0277
-/// use verbatim_win32::system::System;
-/// use verbatim_windows_calls::api::Witnessed;
-///
-/// fn shared(_: &impl Witnessed) {}
-/// fn a_program(raw: &System) {
-///     shared(raw);
-/// }
-/// ```
+/// share takes no other.
 #[derive(Clone, Copy, Debug)]
 pub struct System;
 

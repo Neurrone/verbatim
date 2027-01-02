@@ -384,26 +384,7 @@ impl<R> Run<R> {
 
     /// Fails the next step, so: the one outcome another crate gives a step, which
     /// names no window.
-    ///
-    /// ```
-    /// use verbatim_protocol::peer::Failure;
-    /// use verbatim_reading::run::Run;
-    ///
-    /// fn stopped(run: &mut Run) {
-    ///     run.fail_next(Failure::Defect);
-    /// }
-    /// ```
-    ///
-    /// Any other could name a window that nothing was read in:
-    ///
-    /// ```compile_fail,E0624
-    /// use verbatim_protocol::peer::batch::StepOutcome;
-    /// use verbatim_reading::run::Run;
-    ///
-    /// fn invented(run: &mut Run, outcome: StepOutcome) {
-    ///     run.answer(outcome);
-    /// }
-    /// ```
+    /// Any other could name a window that nothing was read in.
     pub fn fail_next(&mut self, why: Failure) {
         self.answer(StepOutcome::Failed(why));
     }

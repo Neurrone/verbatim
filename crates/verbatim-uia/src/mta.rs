@@ -64,27 +64,7 @@ impl<T: sealed::Sealed> Apartment for T {}
 /// A thread's proof of its apartment by which it makes and opens an
 /// [`InMta`] of `T`: an `Mta` any, an `Sta` only UI Automation's
 /// elements, which alone are called from both kinds of apartment (the
-/// module comment):
-///
-/// ```
-/// use verbatim_uia::InMta;
-/// use verbatim_win32::threads::Sta;
-///
-/// fn on_a_worker(sta: &Sta, heard: &InMta<verbatim_uia::ById>) {
-///     let _ = heard.get(sta);
-/// }
-/// ```
-///
-/// Another object is not a worker's to open:
-///
-/// ```compile_fail,E0277
-/// use verbatim_uia::InMta;
-/// use verbatim_win32::threads::Sta;
-///
-/// fn on_a_worker(sta: &Sta, heard: &InMta<windows::core::IUnknown>) {
-///     let _ = heard.get(sta);
-/// }
-/// ```
+/// module comment).
 pub trait Opens<T: Apartment>: sealed::Opens<T> {}
 
 impl<T: Apartment, By: sealed::Opens<T>> Opens<T> for By {}

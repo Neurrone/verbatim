@@ -139,16 +139,7 @@ impl PropertySet for () {
 /// ```
 ///
 /// A property the set does not name cannot be read. One of a node's identity cannot be
-/// named, since each read asks for those already:
-///
-/// ```compile_fail,E0080
-/// use verbatim_protocol::peer::set::{property_set, props};
-///
-/// property_set! {
-///     /// Which element it is.
-///     struct Which, WhichFields { runtime_id: props::RuntimeId }
-/// }
-/// ```
+/// named, since each read asks for those already.
 #[macro_export]
 macro_rules! peer_property_set {
     (

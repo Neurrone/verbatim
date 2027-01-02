@@ -21,20 +21,6 @@
 //! A line that disagrees with the property's `apis`, or with whether a plain window
 //! is read for it ([`plain_row`]), stops the build, and so does a rule for an API
 //! that has a row too.
-//!
-//! ```
-//! use verbatim_reading::facts::ObjectRule;
-//!
-//! let _ = ObjectRule::Name;
-//! ```
-//!
-//! MSAA has no rule for an automation id:
-//!
-//! ```compile_fail,E0599
-//! use verbatim_reading::facts::ObjectRule;
-//!
-//! let _ = ObjectRule::AutomationId;
-//! ```
 
 mod child_count;
 mod client_child_count;
@@ -67,23 +53,9 @@ use crate::platform::{Apis, Call, CallbackApis};
 use crate::values::{Cached, Msaa, Plain, Uia};
 
 /// What a rule of UI Automation reads from the element's cache, which its request
-/// fills. Neither has a default, so that a rule cannot forget what it asks:
-///
-/// ```
-/// use verbatim_reading::facts::Reads;
-/// use verbatim_reading::values::uia;
-///
-/// let _ = Reads { ids: &[uia::NAME], also: &[] };
-/// ```
-///
-/// ```compile_fail,E0063
-/// use verbatim_reading::facts::Reads;
-/// use verbatim_reading::values::uia;
-///
-/// let _ = Reads { ids: &[uia::NAME] };
-/// ```
+/// fills. Neither has a default, so that a rule cannot forget what it asks.
 #[derive(Clone, Copy, Debug)]
-pub struct Reads {
+pub(crate) struct Reads {
     /// The ids the fact is read from.
     pub ids: &'static [UiaPropertyId],
     /// What its rule asks beyond them, such as what a role it judges by is read

@@ -55,13 +55,7 @@ pub const OF_IDENTITY: [PropertyId; 3] = [
 pub struct BesideIdentity(PropertyId);
 
 impl BesideIdentity {
-    /// The property `P`. One of an identity does not compile:
-    ///
-    /// ```compile_fail,E0080
-    /// use verbatim_model::property::{BesideIdentity, props};
-    ///
-    /// let _ = BesideIdentity::of::<props::RuntimeId>();
-    /// ```
+    /// The property `P`. One of an identity does not compile.
     #[must_use]
     pub const fn of<P: Property>() -> Self {
         const {

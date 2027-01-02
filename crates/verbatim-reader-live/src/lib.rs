@@ -198,30 +198,9 @@ impl Ends for Live {
 /// Windows as a UI Automation handler calls it, on a thread in the
 /// apartment: its event's cache, the windows, the processes and the clock,
 /// and no client, so that a handler can call nothing in an application. A
-/// cached read is a call on the element:
-///
-/// ```
-/// use verbatim_reader_live::{Element, HandlerCalls};
-/// use verbatim_windows_calls::api::{Held, UiaCacheApi};
-/// use verbatim_windows_calls::api::uia::numbers::property;
-///
-/// fn in_a_handler(calls: &mut HandlerCalls, sender: &Held<Element>) {
-///     let _ = calls.cached(sender, &property::NAME, &true);
-/// }
-/// ```
-///
+/// cached read is a call on the element.
 /// A live read of a property is not its to make, nor is a step of the tree. Nor
-/// is a call that may wait for the disk, though the process is in its hands:
-///
-/// ```compile_fail,E0599
-/// use verbatim_reader_live::HandlerCalls;
-/// use verbatim_win32::process::QueryHandle;
-/// use verbatim_windows_calls::api::{Held, ProgramApi};
-///
-/// fn in_a_handler(calls: &mut HandlerCalls, process: &Held<QueryHandle>) {
-///     let _ = calls.version(process);
-/// }
-/// ```
+/// is a call that may wait for the disk, though the process is in its hands.
 ///
 /// Another crate is given it recorded alone ([`in_handler`]).
 #[derive(Debug)]

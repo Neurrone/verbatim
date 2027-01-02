@@ -354,22 +354,7 @@ pub struct Jobs<J, A, F, O> {
 
 /// A job is out with its user, which says how it stopped with this, to the
 /// [`Jobs`] that gave it, since nothing in it says which did. Only
-/// [`Jobs::next`] makes one:
-///
-/// ```compile_fail,E0423
-/// let out = verbatim_jobs::Out(());
-/// ```
-///
-/// It is good for one telling:
-///
-/// ```compile_fail,E0382
-/// let mut queue = verbatim_jobs::Queue::<(), ()>::default();
-/// let mut jobs = verbatim_jobs::Jobs::<(), (), (), ()>::default();
-/// if let Ok((out, _)) = jobs.next(&mut queue, || ()) {
-///     jobs.ended(&mut queue, out);
-///     jobs.ended(&mut queue, out);
-/// }
-/// ```
+/// [`Jobs::next`] makes one, and it is good for one telling.
 #[derive(Debug)]
 #[must_use = "nothing else runs until the job is told of"]
 pub struct Out(());

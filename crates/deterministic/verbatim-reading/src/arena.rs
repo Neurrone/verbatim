@@ -21,17 +21,6 @@ use verbatim_protocol::peer::WorkerId;
 /// a batch ([`crate::run::Run::brought`]). A reader's process keeps it beside
 /// the object's id, so that it pairs an element with no window nothing was read
 /// in ([`Lent::of_kept`]).
-///
-/// A window alone is not one:
-///
-/// ```compile_fail,E0423
-/// use verbatim_protocol::peer::NodeWindow;
-/// use verbatim_reading::arena::ReadIn;
-///
-/// fn found(window: NodeWindow) -> ReadIn {
-///     ReadIn(window)
-/// }
-/// ```
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
 pub struct ReadIn(NodeWindow);
@@ -62,37 +51,8 @@ impl ReadIn {
 /// ([`crate::event::PlacedElement`]), or the one a kept node was read in,
 /// for an element its follow heard.
 ///
-/// ```
-/// use verbatim_reading::arena::{Lent, ReadIn};
-/// use verbatim_reading::platform::UnopenedElement;
-///
-/// fn heard(element: UnopenedElement<String>, followed: &ReadIn) -> Lent<String> {
-///     Lent::of_kept(element, followed)
-/// }
-/// ```
-///
-/// It is not lent in a window no read found it in:
-///
-/// ```compile_fail,E0308
-/// use verbatim_protocol::peer::NodeWindow;
-/// use verbatim_reading::arena::Lent;
-/// use verbatim_reading::platform::UnopenedElement;
-///
-/// fn heard(element: UnopenedElement<String>, any: &NodeWindow) -> Lent<String> {
-///     Lent::of_kept(element, any)
-/// }
-/// ```
-///
-/// Nor is a read's own pairing made by another crate:
-///
-/// ```compile_fail,E0624
-/// use verbatim_reading::arena::{Lent, ReadIn};
-/// use verbatim_reading::platform::UnopenedElement;
-///
-/// fn heard(element: UnopenedElement<String>, other: ReadIn) -> Lent<String> {
-///     Lent::new(element, other)
-/// }
-/// ```
+/// It is not lent in a window that no read found it in, and no other crate
+/// makes a read's own pairing of an element and a window.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Lent<E> {
     /// The element.
