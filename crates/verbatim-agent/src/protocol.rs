@@ -26,8 +26,8 @@ pub use diagnostics::{
     RunnerLoad, RunningService, WaitChain, WaitNode, WaitNodeKind, WaitNodeStatus, WaitThread,
 };
 pub use reply::{
-    EventOutcome, Frame, KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd, ProcessExit,
-    ProcessInfo, ProcessState, ReplyPayload, SessionInfo,
+    AbandonedWindows, EventOutcome, Frame, KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd,
+    ProcessExit, ProcessInfo, ProcessState, ReplyPayload, SessionInfo,
 };
 pub use request::{AGENT_PROTOCOL_VERSION, Request, RequestEnvelope};
 pub use window::{

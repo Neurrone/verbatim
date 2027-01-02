@@ -6,9 +6,10 @@
 //! Windows Terminal hosts their work. The suite's terminal scenarios drive a
 //! portable copy of their own, which the agent launches, and every other
 //! program it starts is started with no console window; so no window of any
-//! other Windows Terminal may appear while the suite runs. One that does is
-//! a console handed to the default terminal application, or a scenario
-//! reaching the owner's Windows Terminal, and fails the run.
+//! other Windows Terminal is the suite's. One that appears while it runs is
+//! the owner's, a console handed to the default terminal application, or a
+//! scenario reaching the owner's Windows Terminal: it is named in the run's
+//! result, and since nothing tells the three apart, it fails no run.
 //!
 //! A thread installs an out-of-context `WinEvent` hook for windows being
 //! shown and pumps its messages; each top-level Windows Terminal window

@@ -71,6 +71,7 @@ use crate::agent_client::AgentClient;
 use crate::run_recording::{Mark, RunFolder};
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
+pub use cleanup::CleanedUp;
 use cleanup::Closing;
 pub(crate) use documents::FOLDER_OPTIONS;
 pub use documents::{Document, Opened, TextBox};
@@ -512,10 +513,9 @@ impl ScenarioRun {
     }
 
     /// The Windows Terminal windows shown during the run by a process the
-    /// agent did not launch, which must be none: the terminal scenarios use
+    /// agent did not launch: the user's own, since the terminal scenarios use
     /// the harness's portable copy, which the agent launches, and every
-    /// other program the harness starts has no console window, so nothing
-    /// the run does may reach the user's own Windows Terminal.
+    /// other program the harness starts has no console window.
     ///
     /// # Errors
     ///

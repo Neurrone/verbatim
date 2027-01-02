@@ -190,7 +190,8 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
             timeout_us,
         } => {
             let timeout = Duration::from_micros(timeout_us);
-            notepad::close_empty_untitled_tabs(window, pid, &class, timeout)
+            of_a_launch(pid)
+                .and_then(|()| notepad::close_empty_untitled_tabs(window, pid, &class, timeout))
                 .map(|closed| ReplyPayload::TabsClosed { closed })
         }
         Request::JobExits { pid } => jobs::exits(pid).map(|exits| ReplyPayload::Exits { exits }),
@@ -262,14 +263,17 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
                 },
             )
         }
+        Request::NameWindow { window, pid, class } => {
+            scenario_windows::name(connection.id, window, pid, &class).map(|()| ReplyPayload::Done)
+        }
         Request::RecordWindows => record_windows(connection),
         Request::WaitForNewWindowsGone { timeout_us } => {
             scenario_windows::wait_for_new_gone(connection.id, Duration::from_micros(timeout_us))
-                .map(|remaining| ReplyPayload::NewWindows { remaining })
+                .map(|(remaining, others)| ReplyPayload::NewWindows { remaining, others })
         }
         Request::CloseAbandonedWindows { timeout_us } => {
             scenario_windows::close_abandoned(connection.id, Duration::from_micros(timeout_us))
-                .map(|(found, remaining)| ReplyPayload::AbandonedWindows { found, remaining })
+                .map(ReplyPayload::AbandonedWindows)
         }
         Request::WriteFile { path, data_base64 } => {
             files::write_base64(&path, &data_base64).map(|()| ReplyPayload::Done)
@@ -362,14 +366,21 @@ fn launched(
 
 /// Closes the windows of a process the agent launched, and of no other.
 fn close_process_windows(pid: u32, timeout: Duration) -> io::Result<ReplyPayload> {
-    if !process::in_launched_job(pid) {
-        return Err(io::Error::other(format!(
-            "process {pid} is not in the job of a program the agent launched, so its windows are not closed by its process"
-        )));
-    }
+    of_a_launch(pid)?;
     Ok(ReplyPayload::WindowsClosed {
         remaining: desktop::close_process_windows(pid, timeout),
     })
+}
+
+/// Refuses what would close the windows or tabs of process `pid`, unless it is
+/// in the job of a program the agent launched.
+fn of_a_launch(pid: u32) -> io::Result<()> {
+    if process::in_launched_job(pid) {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "process {pid} is not in the job of a program the agent launched, so nothing of it is closed by its process"
+    )))
 }
 
 /// Begins a scenario: its focus is followed before its reader starts,

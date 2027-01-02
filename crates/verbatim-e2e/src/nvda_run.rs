@@ -19,7 +19,7 @@ use verbatim_scenario::speech::{self, Both, Steps};
 use crate::cut_short::RunLock;
 use crate::nvda_capture::{self, Nvda};
 use crate::nvda_settings;
-use crate::scenario::{ScenarioRun, workspace_root};
+use crate::scenario::{CleanedUp, ScenarioRun, workspace_root};
 use crate::speech::{FrameSource, RequestSink, SpeechCollector};
 use crate::timeline::Timeline;
 use crate::{artifacts, nvda_pin, scenario_file};
@@ -176,7 +176,13 @@ pub fn record(found: &'static Found, run: &str, run_lock: &mut RunLock) -> io::R
     let mut scenario = ScenarioRun::recording_with(scenario_file::opened(found)?, run_lock)?;
     let ran = ran(found, &mut scenario, &dir);
     // Whatever happened, what shows why is kept and the desktop is cleared.
-    let mut problems = scenario.clean_up();
+    let CleanedUp {
+        mut problems,
+        left_open,
+    } = scenario.clean_up();
+    for window in left_open {
+        println!("{window}");
+    }
     if let Err(error) = fs::write(dir.join("timeline.txt"), scenario.timeline().render()) {
         problems.push(format!("the timeline: {error}"));
     }

@@ -11,13 +11,11 @@
 //! makes a client of its own, so without the holds the agent's evidence
 //! waited 3 seconds in most runs of caret keys in Notepad.
 //!
-//! The windows are the scenario's own, looked up by handle: the shown
-//! top-level windows not in its baseline
-//! ([`scenario_windows::opened`]) whose process is in the job of one of
+//! The windows are the scenario's own ([`scenario_windows::opened`]), looked
+//! up by handle, and of those the ones whose process is in the job of one of
 //! the agent's launches ([`process::in_launched_job`]). No window that was
 //! open when the scenario started is touched, nor one another process
-//! showed meanwhile, such as a notification or a window of the owner's,
-//! which is skipped with a log line and does not fail the launch.
+//! showed meanwhile, such as a notification or a window of the owner's.
 //!
 //! The holds are taken only before Verbatim exists: once it runs, a new
 //! lookup is itself exposed to the fault, so a later launch on the

@@ -234,26 +234,31 @@ scenario opened that also holds your tabs, as above:
   closed first if it holds other tabs, and ended, failing the run, only
   if it still runs and the run started it; the document, and the
   folders made for Explorer and terminal windows, deleted.
-- The agent records every top-level window when a scenario starts, and
-  cleanup's last step waits, on window events and up to the close
-  timeout, for every shown window not among those to be gone; one still
-  open fails the run with its title, class, process id and program, and
-  is closed by its handle, its process ended if it does not close and
-  the run started it. Titles alone are not enough because a window can
-  lose its title, as File Explorer windows do once their folders are
+- The agent records every top-level window when a scenario starts. A later
+  one is the scenario's only when a program the agent launched opened it,
+  or when the harness named it by its handle as it opened it in a process
+  it shares with you, as it does File Explorer's windows. Cleanup's last
+  step waits, on window events and up to the close timeout, for those to be
+  gone; one still open fails the run with its title, class, process id and
+  program, and is closed by its handle, its process ended if it does not
+  close and the run started it. Titles alone are not enough because a window
+  can lose its title, as File Explorer windows do once their folders are
   deleted.
+- Any other window that opens while a scenario runs, such as your own
+  terminal, is never closed and fails no scenario: the run's output and its
+  `foreground.txt` name it.
 - When the test process is killed outright (Ctrl+C, a CI cancellation),
   no cleanup runs; the agent notices its connection end and keeps the
   abandoned scenario's windows. The next launch then closes Notepad
   harness tabs as tabs, ends every process the agent launched that still
   runs by its own handle and waits for them to exit (`EndLaunched`),
   prints and closes by handle each
-  window the abandoned scenario left open, failing only if one will not
-  close, closes harness windows by title, deletes harness files and
-  folders in `target/e2e-stage`, and minimizes the desktop. Closing by
-  handle is safe because only windows opened during the abandoned
-  scenario are closed. Restarting the agent forgets the recorded
-  windows, leaving only the title sweep.
+  window the abandoned scenario opened and left, failing only if one will not
+  close, prints each window somebody else opened meanwhile and leaves it,
+  deletes harness files and
+  folders in `target/e2e-stage`, and minimizes the desktop. Restarting the
+  agent forgets the recorded windows: one that is still titled with a
+  harness name is then printed for you to close.
 - A launch that fails after opening its Notepad document, its window
   not opening or not coming forward included, closes that tab, ends
   that Notepad with its job when it does not exit, and deletes the

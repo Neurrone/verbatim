@@ -123,7 +123,7 @@ On the other machine, which needs Windows 11, a signed-in session that does not 
 3. Read the artifacts in `target/e2e-artifacts/<name>`, or for a GitHub run the `e2e-<scenario>` artifact, which every scenario that ran has, passed or failed (`e2e-group-<group>` holds the test output and agent logs; `e2e-applications` holds all of these for the `applications` job):
    - `summary.txt`: the result, latency counts, outpost crashes.
    - `timeline.txt` and `latency.csv`: inputs and speech, and each utterance's latency.
-   - `foreground.txt`: what held the foreground before setup and after teardown.
+   - `foreground.txt`: what held the foreground before setup and after teardown, and each window that somebody else opened meanwhile.
    - `verbatim.log`, the children's logs and `stderr.log`: Verbatim's logs, and what its launch met before it had one.
    - `wait-chains.txt` and `not-responding-wait-chains.txt`: what each relevant thread was blocked on.
    - `runner-load.txt` and `runner-load-launched-process-<pid>.txt`: the machine's load as it failed. A processor near 100% names its cause in the top processes (Defender's `MsMpEng.exe`, Windows Update's `TiWorker.exe` or a `svchost.exe` running `wuauserv`, `SearchIndexer.exe`, the recorder's `ffmpeg.exe`); a disks' queue well above 1 with an idle processor points at the disk; little memory available, at paging; an idle machine, back at the window's thread and `dwm.exe`.

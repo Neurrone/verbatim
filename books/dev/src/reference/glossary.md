@@ -11,7 +11,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Abandoned scenario** — an E2E scenario whose agent connection ended
   before its cleanup proved it left no window open, because its test
   process was killed or the check failed; the next scenario's start
-  closes, by handle, the windows it left.
+  closes, by handle, the windows that it opened and left.
   [verbatim-e2e](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-e2e/src/lib.rs).
 - **Abandoned worker** — a reader's worker still inside a call when Core stops
   its request because the user has left the request's window. It is given no

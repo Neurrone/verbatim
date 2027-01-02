@@ -206,18 +206,15 @@ pub enum ReplyPayload {
     },
     /// Answer to [`Request::WaitForNewWindowsGone`](super::request::Request::WaitForNewWindowsGone).
     NewWindows {
-        /// The shown windows not in the baseline that were still shown
-        /// when the wait ended; empty means the scenario left none.
+        /// The scenario's own that were still shown when the wait ended;
+        /// empty means the scenario left none.
         remaining: Vec<WindowInfo>,
+        /// The other shown windows not in the baseline, which somebody else
+        /// opened meanwhile.
+        others: Vec<WindowInfo>,
     },
     /// Answer to [`Request::CloseAbandonedWindows`](super::request::Request::CloseAbandonedWindows).
-    AbandonedWindows {
-        /// The windows the abandoned scenario left that were still shown,
-        /// each asked to close, as they were before the close.
-        found: Vec<WindowInfo>,
-        /// Those still shown when the wait ended.
-        remaining: Vec<WindowInfo>,
-    },
+    AbandonedWindows(AbandonedWindows),
     /// Answer to a request that has nothing to tell but that it was carried out.
     Done,
     /// Answer to [`Request::ListFiles`]: the names of the files directly
@@ -248,6 +245,20 @@ pub enum ReplyPayload {
     /// A failure to open that pipe is reported as a [`Frame::Error`]
     /// instead, before any tunneling begins.
     TunnelReady,
+}
+
+/// Answer to [`Request::CloseAbandonedWindows`](super::request::Request::CloseAbandonedWindows);
+/// empty when no scenario was abandoned.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AbandonedWindows {
+    /// The windows the abandoned scenario opened that were still shown, each
+    /// asked to close, as they were before the close.
+    pub found: Vec<WindowInfo>,
+    /// Those of them still shown when the wait ended.
+    pub remaining: Vec<WindowInfo>,
+    /// The windows somebody else opened while that scenario ran and that are
+    /// still shown, which were left open.
+    pub others: Vec<WindowInfo>,
 }
 
 /// What [`Request::KillProcess`](super::request::Request::KillProcess) ends.

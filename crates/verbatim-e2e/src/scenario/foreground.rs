@@ -74,6 +74,11 @@ impl ScenarioRun {
                 evidence,
             ));
         };
+        // A window of a process it shares with the machine's user is the
+        // scenario's only as this names it, and only then may be closed.
+        if closing == Closing::ByHandle {
+            self.agent.name_window(window)?;
+        }
         if let Some(launched) = self.launched.last_mut() {
             launched.window = Some(window.clone());
         }

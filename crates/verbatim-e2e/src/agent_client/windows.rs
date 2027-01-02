@@ -5,8 +5,8 @@ use std::io;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
-    ForegroundInfo, ForegroundOutcome, Frame, MinimizeOutcome, ReplyPayload, Request,
-    TaskbarCommand, WindowCondition, WindowInfo, minimize_all_limit, set_foreground_limit,
+    AbandonedWindows, ForegroundInfo, ForegroundOutcome, Frame, MinimizeOutcome, ReplyPayload,
+    Request, TaskbarCommand, WindowCondition, WindowInfo, minimize_all_limit, set_foreground_limit,
 };
 
 use super::{AgentClient, micros, unexpected};
@@ -239,7 +239,9 @@ impl AgentClient {
     ///
     /// # Errors
     ///
-    /// Returns an error if the request fails.
+    /// Returns an error if the request fails, including when the window is
+    /// not the run's: its process is in the job of no launch, and
+    /// [`Self::name_window`] did not name it.
     pub fn close_window(
         &mut self,
         window: &WindowInfo,
@@ -285,15 +287,42 @@ impl AgentClient {
         }
     }
 
-    /// Waits up to `timeout`, on window events, for every shown window not
-    /// in this connection's baseline to be gone, and returns those still
-    /// shown; the agent closes none.
+    /// Names `window`, which the harness opened in a process the agent did not
+    /// launch, such as File Explorer's, as the scenario's own, so that the
+    /// agent may close it ([`Request::NameWindow`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails, including when the window was
+    /// open before the scenario started.
+    pub fn name_window(&mut self, window: &WindowInfo) -> io::Result<()> {
+        match self.request(Request::NameWindow {
+            window: window.window,
+            pid: window.pid,
+            class: window.class.clone(),
+        })? {
+            Frame::Reply {
+                payload: ReplyPayload::Done,
+                ..
+            } => Ok(()),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("NameWindow", &other))
+            }
+        }
+    }
+
+    /// Waits up to `timeout`, on window events, for every window the scenario
+    /// opened to be gone, and returns those still shown, and then the windows
+    /// somebody else opened meanwhile; the agent closes none.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, including when this
     /// connection recorded no baseline.
-    pub fn wait_for_new_windows_gone(&mut self, timeout: Duration) -> io::Result<Vec<WindowInfo>> {
+    pub fn wait_for_new_windows_gone(
+        &mut self,
+        timeout: Duration,
+    ) -> io::Result<(Vec<WindowInfo>, Vec<WindowInfo>)> {
         match self.request_waiting(
             Request::WaitForNewWindowsGone {
                 timeout_us: micros(timeout),
@@ -301,28 +330,24 @@ impl AgentClient {
             timeout,
         )? {
             Frame::Reply {
-                payload: ReplyPayload::NewWindows { remaining },
+                payload: ReplyPayload::NewWindows { remaining, others },
                 ..
-            } => Ok(remaining),
+            } => Ok((remaining, others)),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("WaitForNewWindowsGone", &other))
             }
         }
     }
 
-    /// Closes, by handle, the windows an abandoned scenario left, waiting up
+    /// Closes, by handle, the windows an abandoned scenario opened, waiting up
     /// to `timeout` for a scenario still watched on another connection to
-    /// end and then up to `timeout` for the windows to go. Returns the
-    /// windows found and asked to close, and those still shown.
+    /// end and then up to `timeout` for the windows to go.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, including when another
     /// connection's scenario is still watched after `timeout`.
-    pub fn close_abandoned_windows(
-        &mut self,
-        timeout: Duration,
-    ) -> io::Result<(Vec<WindowInfo>, Vec<WindowInfo>)> {
+    pub fn close_abandoned_windows(&mut self, timeout: Duration) -> io::Result<AbandonedWindows> {
         match self.request_waiting(
             Request::CloseAbandonedWindows {
                 timeout_us: micros(timeout),
@@ -330,9 +355,9 @@ impl AgentClient {
             timeout * 2,
         )? {
             Frame::Reply {
-                payload: ReplyPayload::AbandonedWindows { found, remaining },
+                payload: ReplyPayload::AbandonedWindows(windows),
                 ..
-            } => Ok((found, remaining)),
+            } => Ok(windows),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("CloseAbandonedWindows", &other))
             }

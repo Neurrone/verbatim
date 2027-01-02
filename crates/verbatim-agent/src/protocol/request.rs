@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 60;
+pub const AGENT_PROTOCOL_VERSION: u32 = 61;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -301,6 +301,7 @@ pub enum Request {
     /// window `window` that has no file, no unsaved change and no text, as
     /// UI Automation reads them, while the window is still owned by `pid`
     /// and of class `class`, waiting up to `timeout_us` for each to go.
+    /// Refused unless `pid` is in the job of a program the agent launched.
     /// Answered by [`ReplyPayload::TabsClosed`](super::reply::ReplyPayload::TabsClosed).
     CloseEmptyUntitledTabs {
         /// The window's handle ([`WindowInfo::window`](super::window::WindowInfo::window)).
@@ -450,11 +451,10 @@ pub enum Request {
     /// shown and still owned by process `pid` with class `class`, so a handle
     /// Windows has given another window since is left alone, and waits up to
     /// `timeout_us` for it to go, whatever its title has become. Refused
-    /// when the window is in this connection's baseline
-    /// ([`Request::RecordWindows`]), or this connection recorded none: a
-    /// window open before the scenario started is never the scenario's,
-    /// and every File Explorer folder window has the same process and
-    /// class. Answered by [`ReplyPayload::WindowsClosed`](super::reply::ReplyPayload::WindowsClosed), `remaining`
+    /// unless its process is in the job of a program the agent launched, or
+    /// this connection named the window ([`Request::NameWindow`]): any other
+    /// is the user's, and every File Explorer folder window has the same
+    /// process and class. Answered by [`ReplyPayload::WindowsClosed`](super::reply::ReplyPayload::WindowsClosed), `remaining`
     /// holding the window when it is still shown.
     CloseWindow {
         /// The window's handle ([`WindowInfo::window`](super::window::WindowInfo::window)).
@@ -475,12 +475,30 @@ pub enum Request {
     /// scenario's baseline is held, or an abandoned scenario's windows are
     /// not yet closed. Answered by [`ReplyPayload::WindowsRecorded`](super::reply::ReplyPayload::WindowsRecorded).
     RecordWindows,
+    /// Names a window that the harness opened in a process the agent did not
+    /// launch, such as a folder's in File Explorer, as the scenario's own, so
+    /// that [`Request::CloseWindow`] and, after an abandoned scenario,
+    /// [`Request::CloseAbandonedWindows`] may close it. Refused when it is in
+    /// this connection's baseline, when this connection recorded none, and when
+    /// its handle names another window now. Answered by
+    /// [`ReplyPayload::Done`](super::reply::ReplyPayload::Done).
+    NameWindow {
+        /// The window's handle.
+        window: u64,
+        /// The process that owned it when it was found.
+        pid: u32,
+        /// Its class name when it was found.
+        class: String,
+    },
     /// At a scenario's cleanup, after its own closing steps: waits up to
     /// `timeout_us`, on window events, for every shown top-level window
     /// (visible, titled, and not cloaked, owned ones included, as for
-    /// [`Request::CloseProcessWindows`]) that is not in this connection's baseline
-    /// to be gone, and reports those still shown, closing none. The
-    /// baseline is forgotten when none is left; when some are, it is kept,
+    /// [`Request::CloseProcessWindows`]) that the scenario opened to be gone:
+    /// one that is not in this connection's baseline, and is of a process in
+    /// the job of a program the agent launched or named
+    /// ([`Request::NameWindow`]). Reports those still shown, closing none, and
+    /// the other windows not in the baseline, which it does not wait for. The
+    /// baseline is forgotten when none of the scenario's is left; when some are, it is kept,
     /// so that once this connection ends they are the windows an abandoned
     /// scenario left. Refused when this connection recorded no baseline.
     /// Answered by [`ReplyPayload::NewWindows`](super::reply::ReplyPayload::NewWindows).
@@ -489,11 +507,11 @@ pub enum Request {
         timeout_us: u64,
     },
     /// At a scenario's start: closes, by handle, the windows an abandoned
-    /// scenario left, one whose connection ended while its baseline was
+    /// scenario opened and left, one whose connection ended while its baseline was
     /// still held, because its test process was killed before its cleanup
-    /// or its cleanup found windows open. Those are the shown windows that
-    /// were not in its baseline when its connection ended, and only those
-    /// still shown are closed. Waits up to `timeout_us` for a scenario
+    /// or its cleanup found windows open. Only those of them still shown are
+    /// closed, and a window somebody else opened while the scenario ran is
+    /// reported and left open. Waits up to `timeout_us` for a scenario
     /// still watched on another connection to end, and then up to
     /// `timeout_us` for the windows to go. Answered by
     /// [`ReplyPayload::AbandonedWindows`](super::reply::ReplyPayload::AbandonedWindows); empty when no scenario was

@@ -45,6 +45,17 @@ impl Closing {
     }
 }
 
+/// What came of a scenario's cleanup ([`ScenarioRun::clean_up`]).
+#[derive(Debug)]
+pub struct CleanedUp {
+    /// Everything that could not be closed or deleted, and each window the
+    /// scenario had left open, each a failure.
+    pub problems: Vec<String>,
+    /// Each window that somebody else opened while the scenario ran, such as a
+    /// terminal of the user's, for the run's result: none is a failure.
+    pub left_open: Vec<String>,
+}
+
 impl ScenarioRun {
     /// [`ScenarioRun::foreground_report`] for the record taken after cleanup,
     /// with a suspended Settings app named apart rather than among the
@@ -91,13 +102,12 @@ impl ScenarioRun {
     /// launched without a window of its own with its job, through the
     /// agent's handle; then the harness documents and folders, and the modules a
     /// `reload` step wrote.
-    /// Last, it checks that every window shown now that was not open when
-    /// the scenario started has gone, whatever its title has become,
+    /// Last, it checks that every window the scenario opened has gone,
+    /// whatever its title has become,
     /// waiting for them on window events up to the close timeout, and
-    /// closes each still open ([`close_left_window`]). Returns everything
-    /// that could not be closed or deleted, and each window left open, each
-    /// a failure. A key still down is released first ([`Self::release_all`]).
-    pub fn clean_up(&mut self) -> Vec<String> {
+    /// closes each still open ([`close_left_window`]). A key still down is
+    /// released first ([`Self::release_all`]).
+    pub fn clean_up(&mut self) -> CleanedUp {
         self.cleaned_up = true;
         let mut problems = self.release_all();
         self.started
@@ -120,13 +130,16 @@ impl ScenarioRun {
             ));
         }
         // The closing steps close the scenario's own windows; this proves
-        // nothing was left. A window left open is reported, and closed.
+        // nothing was left. A window left open is reported, and closed. One
+        // that somebody else opened meanwhile is named, and left alone.
+        let mut left_open = Vec::new();
         match self.agent.wait_for_new_windows_gone(CLOSE_TIMEOUT) {
-            Ok(remaining) => {
+            Ok((remaining, others)) => {
+                left_open = others;
                 for window in &remaining {
                     let closed = close_left_window(&mut self.agent, window);
                     problems.push(format!(
-                        "a window that was not open when the scenario started was still open \
+                        "a window that the scenario opened was still open \
                          {CLOSE_TIMEOUT:?} after the scenario's closing steps: {}; {closed}",
                         describe_window(window)
                     ));
@@ -136,7 +149,7 @@ impl ScenarioRun {
                 if !remaining.is_empty() {
                     match self.agent.wait_for_new_windows_gone(Duration::ZERO) {
                         // Notepad's, left open on purpose, were named above.
-                        Ok(left) => problems.extend(left.iter().filter(|window| window.class != NOTEPAD_CLASS).map(|window| {
+                        Ok((left, _)) => problems.extend(left.iter().filter(|window| window.class != NOTEPAD_CLASS).map(|window| {
                             format!(
                                 "a window the scenario left was still open after it was closed: {}",
                                 describe_window(window)
@@ -152,7 +165,16 @@ impl ScenarioRun {
                 "could not check that the scenario left no window open: {error}"
             )),
         }
-        problems
+        let left_open = left_open.iter().map(|window| {
+            format!(
+                "a window that the scenario did not open appeared while it ran, and was left open: {}",
+                describe_window(window)
+            )
+        });
+        CleanedUp {
+            left_open: left_open.collect(),
+            problems,
+        }
     }
 }
 
@@ -162,7 +184,8 @@ impl ScenarioRun {
 /// start, such as the owner's own Notepad or the desktop's `explorer.exe`,
 /// is left running. A Notepad window is left open: closed, Notepad keeps
 /// its harness tabs for its next session, so Notepad closes only by its
-/// own path ([`close_launch`]). Returns what became of it, for its report.
+/// own path ([`close_launch`]). The agent refuses to close a window the
+/// scenario did not open. Returns what became of it, for its report.
 fn close_left_window(agent: &mut AgentClient, window: &WindowInfo) -> String {
     let pid = window.pid;
     if window.class == NOTEPAD_CLASS {
@@ -448,10 +471,11 @@ fn leave_notepad(agent: &mut AgentClient, pid: u32, title: &str, why: Left) -> O
 /// is reported, and the harness document is then kept: ended before
 /// saving its session, Notepad restores the harness tab in the next run.
 /// Unsaved text in a window it closes is kept by Notepad's session;
-/// ending it loses it. The agent closes by handle only windows that were
-/// not open when the scenario started, and ends the process only when the
-/// run started it ([`AgentClient::end_launched_process`]): a launch can
-/// hand its window to the owner's own Notepad, which is left running.
+/// ending it loses it. The agent closes the tabs and windows, and ends the
+/// process, only when the run started it
+/// ([`AgentClient::end_launched_process`]): a launch can
+/// hand its window to the owner's own Notepad, which is left running with
+/// its windows.
 /// Returns each step's failure, and whether the harness document is
 /// deleted or kept ([`HarnessDocument::after_notepad`]).
 fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> (Vec<String>, HarnessDocument) {
@@ -555,8 +579,12 @@ impl Drop for ScenarioRun {
             }
         }
         if !self.cleaned_up {
-            for problem in self.clean_up() {
-                eprintln!("cleanup after a failed run: {problem}");
+            let CleanedUp {
+                problems,
+                left_open,
+            } = self.clean_up();
+            for said in problems.iter().chain(&left_open) {
+                eprintln!("cleanup after a failed run: {said}");
             }
         }
     }

@@ -359,13 +359,22 @@ fn run(def: &ScenarioDef) {
         (message, point)
     });
     problems.extend(check_and_quit(&mut scenario));
-    problems.extend(scenario.clean_up());
+    let cleaned = scenario.clean_up();
+    problems.extend(cleaned.problems);
+    // Named in the result, and no failure: the user may open a window while a
+    // scenario runs.
+    let mut not_ours = cleaned.left_open;
     problems.extend(scenario.collect_run_artifacts(&dir));
     problems.extend(scenario.replay_asked_dumps(&dir));
     if def.is_traced() && body_outcome.is_ok() {
         problems.extend(artifacts::untraced(&dir, last_said));
     }
-    let outpost_crashes = verbatim_artifacts(&mut scenario, &dir, body_end, &mut problems);
+    let outpost_crashes =
+        verbatim_artifacts(&mut scenario, &dir, body_end, &mut problems, &mut not_ours);
+    for window in &not_ours {
+        println!("scenario {:?}: {window}", def.name);
+    }
+    foreground.extend(not_ours);
     foreground.push(format!("after cleanup: {}", scenario.cleanup_report()));
     // Every utterance of the run with its event's time, the rows
     // `latency.csv` holds.
@@ -492,14 +501,17 @@ fn check_and_quit(scenario: &mut ScenarioRun) -> Vec<String> {
 }
 
 /// Against Verbatim, once its artifacts are collected: reads which
-/// outposts crashed, saves the recording, and checks that no Windows
-/// Terminal window the run did not open appeared, adding each problem to
-/// `problems`. Returns the outposts that crashed, when they could be read.
+/// outposts crashed and saves the recording, adding each problem to
+/// `problems`, and adds each Windows Terminal window that appeared and the
+/// run did not open to `not_ours`, one that has closed since included: the
+/// user's own, or a console that something of the run's handed to the
+/// terminal, which nothing tells apart. Returns the outposts that crashed, when they could be read.
 fn verbatim_artifacts(
     scenario: &mut ScenarioRun,
     dir: &std::path::Path,
     body_end_counter: i64,
     problems: &mut Vec<String>,
+    not_ours: &mut Vec<String>,
 ) -> Option<Vec<OutpostCrash>> {
     let outpost_crashes = match scenario.outpost_crashes(dir) {
         Ok(crashes) => Some(crashes),
@@ -512,7 +524,7 @@ fn verbatim_artifacts(
         problems.push(format!("the recording could not be saved: {error}"));
     }
     match scenario.foreign_terminal_windows() {
-        Ok(windows) => problems.extend(windows.into_iter().map(|window| {
+        Ok(windows) => not_ours.extend(windows.into_iter().map(|window| {
             format!(
                 "a Windows Terminal window the run did not open appeared: {:?} (pid {}, class {})",
                 window.title, window.pid, window.class

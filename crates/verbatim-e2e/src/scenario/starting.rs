@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use verbatim_agent::protocol::EventOutcome;
+use verbatim_agent::protocol::{AbandonedWindows, EventOutcome};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
@@ -527,10 +527,11 @@ fn ready_event_name() -> String {
 
 /// Cleans up what an earlier run that ended without its own cleanup left
 /// behind: every process the agent launched that is still running is ended
-/// by its own handle; every window an abandoned scenario left
+/// by its own handle; every window an abandoned scenario opened and left
 /// ([`AgentClient::close_abandoned_windows`]) is reported and closed by its
-/// handle; every window titled with a name the harness makes
-/// ([`is_harness_window`]) is closed (a Notepad harness tab as a tab); the modules a
+/// handle; a Notepad tab of a harness document is closed as a tab; any other
+/// window titled with a name the harness makes ([`is_harness_window`]) is
+/// reported and left open; the modules a
 /// `reload` step wrote are removed ([`remove_modules`]); and the harness files and folders left
 /// in `directory` are deleted, but not Notepad's documents
 /// ([`HARNESS_FILE_EXTENSION`]).
@@ -549,9 +550,20 @@ fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
     // The windows an earlier scenario opened and still had open when its
     // test process ended before its cleanup, or when its cleanup found
     // them open, whatever their titles have become. The agent closes only
-    // windows absent from that scenario's starting windows, never the
-    // owner's own (`scenario_windows` in the agent says why that is safe).
-    let (found, remaining) = agent.close_abandoned_windows(CLOSE_TIMEOUT)?;
+    // windows that it knows that scenario opened, never the owner's own
+    // (`scenario_windows` in the agent says why that is safe).
+    let AbandonedWindows {
+        found,
+        remaining,
+        others,
+    } = agent.close_abandoned_windows(CLOSE_TIMEOUT)?;
+    for window in &others {
+        eprintln!(
+            "a window opened while an earlier scenario ran, which that scenario did not open, \
+             is left open: {}",
+            describe_window(window)
+        );
+    }
     for window in &found {
         eprintln!(
             "an earlier scenario ended before its cleanup proved it left no window open; \
@@ -566,22 +578,20 @@ fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
         )));
     }
     // What is left with the harness's title has no process or handle the
-    // agent knows: the agent ended every process it launched above and
-    // closed every window an abandoned scenario it watched left, so these
-    // are the windows of a run whose agent has since restarted, which only
-    // their titles identify.
+    // agent knows: it ended every process it launched above and closed every
+    // window an abandoned scenario it watched opened. So these are the windows
+    // of a run whose agent has since restarted, and a title alone does not say
+    // that a window is the harness's: they are left open, and no scenario takes
+    // one for its own, since each run's names are its own.
     // Notepad's were closed above, as tabs.
-    let mut remaining = Vec::new();
     for window in agent.foreground_info()?.windows {
         if is_harness_window(&window.title) && !is_notepad(&window.image) {
-            remaining.extend(agent.close_window(&window, CLOSE_TIMEOUT)?);
+            eprintln!(
+                "a window titled with an earlier run's harness name is left open, close it \
+                 yourself: {}",
+                describe_window(&window)
+            );
         }
-    }
-    if !remaining.is_empty() {
-        return Err(io::Error::other(format!(
-            "window(s) an earlier run left open, titled with a harness name, did not close within {CLOSE_TIMEOUT:?}: {}",
-            describe_windows(&remaining)
-        )));
     }
     remove_modules(agent, directory)?;
     for name in agent.list_files(directory)?.iter().filter(|name| {
