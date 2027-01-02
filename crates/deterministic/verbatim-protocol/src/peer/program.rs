@@ -55,8 +55,9 @@ impl ProcessKey {
 pub enum AppName {
     /// Its executable's, as a rule and a profile's trigger name a program.
     Read(ProgramName),
-    /// None was read: its process is one Windows lets no one open, its name
-    /// is empty, or the window it names was made by Core and not read.
+    /// None was read: its process is one Windows lets no one open or had ended,
+    /// its name is empty, Windows named no owner of its window, or that window was
+    /// made by Core and not read.
     NotRead,
 }
 
