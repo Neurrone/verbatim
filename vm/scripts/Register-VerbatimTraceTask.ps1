@@ -12,7 +12,8 @@ Verbatim's raised thread priorities never keep its own GUI thread waiting.
 WPR records such a trace, but it needs administrator rights, and an
 unattended shell cannot answer a UAC prompt. This script, run once from an
 elevated prompt, registers three tasks that run WPR as SYSTEM, which needs no
-password, and lets the named user start the first two without elevation:
+password, and lets the named user start them without elevation, of which the command
+starts the first two:
 
 - "Verbatim trace start" starts the limit, cancels any trace WPR is
   recording, your own included, and starts WPR's built-in CPU profile,

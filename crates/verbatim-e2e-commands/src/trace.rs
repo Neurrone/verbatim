@@ -7,7 +7,7 @@
 //! Verbatim's GUI thread waiting.
 //!
 //! WPR needs administrator rights. `vm/scripts/Register-VerbatimTraceTask.ps1`,
-//! run once elevated, registers the tasks that run it as SYSTEM, two of which
+//! run once elevated, registers the tasks that run it as SYSTEM, which
 //! this user may start; `start` starts the first and `stop` the second, and each
 //! waits for the file its task writes its result in. The traces are kept in
 //! [`TRACE_DIR`], which the user may read and delete in.

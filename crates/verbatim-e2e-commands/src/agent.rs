@@ -46,7 +46,7 @@ pub fn build(root: &Path) -> Result<(), String> {
 }
 
 /// The agent, started for the command and ended when dropped, by closing its
-/// input, so that it releases the keys a test left down first; the command's job
+/// input, so that it releases the modifier keys a test left down first; the command's job
 /// ends it on every other path, and the next agent's start releases them then.
 pub struct Agent(Child);
 
