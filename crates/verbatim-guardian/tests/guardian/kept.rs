@@ -3,6 +3,7 @@
 //! marks as the end-to-end runner does, is refused nothing, and refused for
 //! each condition once the recording is altered to break it.
 
+use std::collections::HashSet;
 use std::io::Write as _;
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -16,7 +17,7 @@ use verbatim_recording::load::{Ending, Folder, Log, Numbered};
 use verbatim_recording::markers::{Did, MARKERS, Marker};
 use verbatim_recording::start::Start;
 use verbatim_recording::threads::SPEECH;
-use verbatim_scenario::held::{Held, Level, Run, Said};
+use verbatim_scenario::held::{self, Held, Level, Run, Said};
 use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
 use verbatim_scenario_replay::heard::{Unheard, held_to};
@@ -87,6 +88,7 @@ fn heard(names: &Names) -> impl Iterator<Item = Frame> + use<> {
 /// What `frames` say was said, with when it was queued or played.
 fn said(frames: Vec<Frame>) -> Vec<(u64, Said)> {
     let (mut said, mut utterances) = (Vec::new(), Vec::new());
+    let mut started = HashSet::new();
     for frame in frames {
         match frame {
             Frame::SpeechQueued {
@@ -98,6 +100,9 @@ fn said(frames: Vec<Frame>) -> Vec<(u64, Said)> {
                 utterances.push((utterance, said.len()));
                 said.push((queued_at.0, Said::Utterance { text, ending: None }));
             }
+            Frame::SpeechStarted { utterance, .. } => {
+                started.insert(utterance);
+            }
             Frame::SpeechEnded {
                 utterance,
                 ending: how,
@@ -105,7 +110,7 @@ fn said(frames: Vec<Frame>) -> Vec<(u64, Said)> {
                 let of = utterances.iter().find(|(each, _)| *each == utterance);
                 if let Some((_, Said::Utterance { ending, .. })) = of.map(|(_, at)| &mut said[*at])
                 {
-                    *ending = Some(how);
+                    *ending = Some(held::Ending::of(how, started.contains(&utterance)));
                 }
             }
             Frame::Sound { indication, at, .. } => said.push((at.0, Said::Sound(indication))),
@@ -526,6 +531,10 @@ fn speech_cases(made: &Made) {
     expect(
         "a sound was not played",
         |why| matches!(why, Unheard::Step { .. }),
-        &|made| speech(made, "sound", |speech| "start".clone_into(&mut speech.what)),
+        &|made| {
+            speech(made, "sound", |speech| {
+                "unplayed".clone_into(&mut speech.what);
+            });
+        },
     );
 }
