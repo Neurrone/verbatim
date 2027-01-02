@@ -136,3 +136,36 @@ fn a_step_of_the_volume_reaches_speech_before_its_words() {
         .position(|line| line.starts_with("UtteranceId("));
     assert!(asked.is_some() && asked < said, "{seen:#?}");
 }
+
+/// The words of an event that a job reports carry the job's key, by which a later key cuts
+/// them, as all that it says. Those of an event that no job reports carry none.
+#[test]
+fn the_words_of_an_event_that_a_job_reports_carry_its_key() {
+    let mut theme = Theme::new("words", "Words");
+    let words = IndicationSetting {
+        report: Presentation::Speech,
+        ..IndicationSetting::default()
+    };
+    for earcon in [Earcon::Start, Earcon::Error, Earcon::AppNotResponding] {
+        let indication = Indication::of_earcon(earcon);
+        theme.indications.insert(indication, words.clone());
+    }
+    let mut shell = Noting::new(ExitRead::Code(0), false);
+    shell.renderer = Renderer::new(ActiveTheme::new(theme, |_| None), None);
+    shell.given = Given::InSteps;
+    let mut reducer = crate::items::tests::reducer_of(Settings::default());
+    let reports = probe::Job::new("reports", |mut cx| async move {
+        cx.indicate(Earcon::AppNotResponding);
+        Ok(())
+    });
+    let run = vec![
+        Input::Time,
+        Input::Posted(Posted::ErrorLogged { line: None }),
+        Input::Probe(reports),
+    ];
+    let went_on = started(|mut turn| steps(&mut reducer, &mut shell, &mut turn, run));
+    assert!(went_on.is_ok());
+    let none = serde_json::Value::Null;
+    let key = serde_json::to_value(verbatim_model::KeySeq::NONE_YET).expect("plain data");
+    assert_eq!(shell.keys, [none.clone(), none, key]);
+}

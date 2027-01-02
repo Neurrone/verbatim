@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use verbatim_model::Earcon;
 #[cfg(test)]
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::cause::Cause;
@@ -382,6 +383,15 @@ impl Cx {
             if !speech.is_empty() {
                 shared.say(&turn.borrow(), speech);
             }
+        });
+    }
+
+    /// Has the theme report `earcon` at once: by its sound, which no key cuts, by its words,
+    /// behind what is said and cut by the keys that cut what the job says, by both or not
+    /// at all.
+    pub fn indicate(&mut self, earcon: Earcon) {
+        self.with_turn(true, |shared, turn| {
+            shared.indicate(&turn.borrow(), earcon);
         });
     }
 

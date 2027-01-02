@@ -345,9 +345,11 @@ fn in_group() -> Rig {
 }
 
 /// Each relation is asked for, and what it gives is said as a focus is
-/// (`globalCommands.py` 1758, 1789, 1818 and 1849); at an edge, and where the program did
-/// not say, the navigator stays, and the message is the command's own (1748, 1779, 1808
-/// and 1839).
+/// (`globalCommands.py` 1758, 1789, 1818 and 1849). At an edge, where the step failed, and
+/// where the program or its reader ended, the navigator stays, and the message is the
+/// command's own (1748, 1779, 1808 and 1839). Where the program does not respond it stays
+/// too, and that is indicated in place of the message (`docs/parity/review.md`, "Navigator
+/// moves in an application that stops answering").
 #[test]
 fn a_move_says_the_object_there_or_that_there_is_none() {
     for (script, relation, edge) in [
@@ -357,15 +359,22 @@ fn a_move_says_the_object_there_or_that_there_is_none() {
         (FirstChild, "FirstChild", "say NoObjectsInside"),
     ] {
         let mut rig = in_group();
-        for none in [
-            answered([path(None)]),
-            answered([StepOutcome::Failed(TIMED_OUT)]),
-            Outcome::NotResponding,
+        let failed = verbatim_protocol::peer::Failure::NoUnit;
+        for (none, did) in [
+            (answered([path(None)]), edge),
+            (answered([StepOutcome::Failed(failed)]), edge),
+            (Outcome::NotThere, edge),
+            (Outcome::Ended, edge),
+            (
+                answered([StepOutcome::Failed(TIMED_OUT)]),
+                "play AppNotResponding",
+            ),
+            (Outcome::NotResponding, "play AppNotResponding"),
         ] {
             assert_eq!(run(&mut rig, script), [MOVE]);
             let asked = rig.read.take().expect("a path");
             assert!(asked.contains(&format!("Move({relation})")), "{asked}");
-            assert_eq!(rig.answer(APP, none), [edge]);
+            assert_eq!(rig.answer(APP, none), [did]);
             assert!(on_focus(&rig));
         }
         let states = [State::Focusable, State::Selectable];
@@ -376,6 +385,19 @@ fn a_move_says_the_object_there_or_that_there_is_none() {
         assert!(!on_focus(&rig));
         assert_eq!(run(&mut rig, Current), [READ]);
     }
+}
+
+/// A dialog's text is read for its description before the navigator goes to it, so a program
+/// that does not respond then is indicated too, and the navigator stays.
+#[test]
+fn a_move_to_a_dialog_whose_text_is_not_answered_stays() {
+    let mut rig = in_group();
+    let read = super::inputs::answers::<ControlRead>(control("Ask", Role::Dialog, &[]));
+    let dialog = addressed(fixtures::node_read(30, WINDOW, read), client(4));
+    assert_eq!(moves(&mut rig, Parent, Some(dialog)), ["ask 40 Subtree"]);
+    let did = rig.answer(APP, Outcome::NotResponding);
+    assert_eq!(did, ["play AppNotResponding"]);
+    assert!(on_focus(&rig));
 }
 
 /// What a change of the states of group 7 says, which are `Expanded` and `Checked` now:

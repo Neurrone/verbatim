@@ -387,11 +387,12 @@ impl Shared {
         plays.then(|| self.sounded(earcon, trace))
     }
 
-    /// `earcon` on `trace`, heard as the settings are now.
+    /// `earcon` on `trace`, which no job reports, heard as the settings are now.
     fn sounded(&self, earcon: Earcon, trace: TraceId) -> Sounded {
         Sounded {
             earcon,
             trace,
+            key: None,
             rendering: self.core.rendering(),
         }
     }

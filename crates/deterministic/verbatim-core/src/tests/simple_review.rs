@@ -339,26 +339,32 @@ fn a_walk_in_a_loop_ends_and_says_nothing() {
 
 /// A step that failed has found nothing, as NVDA's getters take it, and the walk goes on
 /// from there. A program that does not answer is asked nothing more, since each question
-/// would wait for it again; the move then says what the plain one does.
+/// would wait for it again; the move then indicates it, as the plain one does, and the
+/// navigator stays. One whose reader ended is asked nothing more either, and the move says
+/// what an edge says.
 #[test]
 fn a_program_that_does_not_answer_ends_the_walk() {
     let failed = verbatim_protocol::peer::Failure::NoUnit;
-    for (answer, goes_on) in [
-        (answered([StepOutcome::Failed(failed)]), true),
-        (answered([StepOutcome::Failed(TIMED_OUT)]), false),
-        (Outcome::NotResponding, false),
+    let not_responding = Some("play AppNotResponding");
+    for (answer, ends) in [
+        (answered([StepOutcome::Failed(failed)]), None),
+        (answered([StepOutcome::Failed(TIMED_OUT)]), not_responding),
+        (Outcome::NotResponding, not_responding),
+        (Outcome::NotThere, Some("say NoNextObject")),
+        (Outcome::Ended, Some("say NoNextObject")),
     ] {
         let mut rig = focused(15, Vec::new());
         assert!(asks(
             &run_mapped(&mut rig, CommandName::Navigator(Next)).all()
         ));
         let did = rig.answer(APP, answer).all();
-        if goes_on {
+        if let Some(ends) = ends {
+            assert_eq!(did, [ends]);
+            assert!(rig.reducer.core().navigator_is_focus());
+        } else {
             assert!(asks(&did), "{did:?}");
             assert_eq!(question(&rig), (15, "Parent".to_owned()));
             rig.answer(APP, answered([path(None)])).said();
-        } else {
-            assert_eq!(did, ["say NoNextObject"]);
         }
     }
 }
@@ -396,10 +402,11 @@ fn an_element_with_no_runtime_id_is_passed_over_where_it_is_no_content() {
 }
 
 /// A program that gave the element, but not its parent in time, is asked nothing more: the
-/// element is said where the move ends at it, and else what an edge says.
+/// element is said where the move ends at it, and else the program is indicated as not
+/// responding.
 #[test]
 fn a_program_that_does_not_answer_for_the_parent_ends_the_walk() {
-    for (content, said) in [(true, "say B Button"), (false, "say NoNextObject")] {
+    for (content, said) in [(true, "say B Button"), (false, "play AppNotResponding")] {
         let (_, did) = next_element(identified, content, StepOutcome::Failed(TIMED_OUT));
         assert_eq!(did, [said]);
     }

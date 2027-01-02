@@ -66,13 +66,18 @@ Verbatim says "No objects inside" and stays.
 
 **Approved** (Dickson, 2027-01-02) until navigation into another program's window hands over to that program's reader ([review](../roadmap/review.md)), so that a program that freezes cannot hold up the reader of the program in use.
 
-### Parent in an application that stops answering
+### Navigator moves in an application that stops answering
 
-Where an application stops answering while NVDA asks a UI Automation element for its parent, NVDA's watchdog cancels the call and NVDA goes to the parent of the element's window (`_get_parent`, `NVDAObjects/UIA/__init__.py` 2137 to 2145). By source: not heard yet.
+What NVDA does where an application stops answering during a move depends on the move and the interface. By source: not heard yet.
 
-Verbatim says "No containing object" and stays.
+- The parent of a UI Automation element: the call fails at UI Automation's own time limit, since NVDA's watchdog cannot cancel it ([the watchdog](../nvda/main-loop-and-watchdog.md#the-watchdog-recovery-is-call-cancellation)), and NVDA goes to the parent of the element's window (`_get_parent`, `NVDAObjects/UIA/__init__.py` 2136 to 2145).
+- The next, the previous or the first child of one: the same failure is taken for none (2156 to 2196), so NVDA says "No next", "No previous" or "No objects inside", and stays.
+- The parent of an MSAA object: the watchdog cancels the call, and NVDA goes to the parent of the object's window (`accParent`, `IAccessibleHandler/__init__.py` 472 to 490; `_get_parent`, `NVDAObjects/IAccessible/__init__.py` 1229 to 1261).
+- The next, the previous or the first child of one: the cancelled call raises an error that `accNavigate` does not catch (`IAccessibleHandler/__init__.py` 493 to 497; `monkeyPatches/comtypesMonkeyPatches.py` 31 to 42), so the command ends with a line in the log (`executeScript`, `scriptHandler.py` 293 to 295). NVDA says nothing, and stays.
 
-**Pending** (Claude, 2027-01-02). Recommended: as built, since the user keeps their place.
+Verbatim stays at each of the four moves, with simple review on or off, and reports that the application is not responding, as the theme has it: by default its low tone, and where the theme speaks it, "Application not responding". Where the program or its reader has ended instead, it says what it says where nothing is there, such as "No containing object".
+
+**Approved** (Dickson, 2027-01-02): the user keeps their place and can press again once the application answers.
 
 ### Capitals when spelling
 

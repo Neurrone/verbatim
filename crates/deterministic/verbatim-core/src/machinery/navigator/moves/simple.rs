@@ -114,7 +114,7 @@ impl Walk<'_> {
         };
         match met.answered {
             Answered::Whole => {}
-            Answered::NotItsParent => return Err(Ended::Unanswered),
+            Answered::NotItsParent => return Err(Ended::NotResponding),
         }
         self.left = self.left.checked_sub(1).ok_or(GaveUp::TOO_FAR)?;
         let control = met.control.held(()).found(met.node);

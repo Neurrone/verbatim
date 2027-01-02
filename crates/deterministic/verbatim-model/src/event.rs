@@ -437,9 +437,8 @@ pub enum ActionName {
 /// catalogue's Events category (`verbatim_themes::Indication::of_earcon`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Earcon {
-    /// A deadline expired inside a cross-process accessibility call: the
-    /// application is not responding and the reducer proceeded with stale
-    /// data.
+    /// The application did not answer what a command asked of it in time, or
+    /// Windows calls its window hung.
     AppNotResponding,
     /// Verbatim has started.
     Start,

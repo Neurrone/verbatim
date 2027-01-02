@@ -18,7 +18,7 @@ use verbatim_protocol::peer::PeerGeneration;
 
 #[cfg(test)]
 pub(crate) use moves::MOST;
-pub(crate) use moves::moved;
+pub(crate) use moves::{Moved, moved};
 
 use super::control::ControlRef;
 use super::focus::{FocusHandle, FocusNode, WhichControl};

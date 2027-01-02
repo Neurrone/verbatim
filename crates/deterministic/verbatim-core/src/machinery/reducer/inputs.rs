@@ -262,6 +262,7 @@ impl Saying {
 pub struct Sounded {
     pub(super) earcon: Earcon,
     pub(super) trace: TraceId,
+    pub(super) key: Option<KeySeq>,
     pub(super) rendering: Rendering,
 }
 
@@ -278,6 +279,13 @@ impl Sounded {
         self.trace
     }
 
+    /// The newest key press as the job that reports it was queued, as
+    /// [`Saying::key`]: none where no job does, whose words are said whatever key was pressed since.
+    #[must_use]
+    pub const fn key(self) -> Option<KeySeq> {
+        self.key
+    }
+
     /// How it is to sound.
     #[must_use]
     pub const fn rendering(self) -> Rendering {
@@ -291,6 +299,7 @@ impl Sounded {
         Self {
             earcon,
             trace,
+            key: None,
             rendering: Rendering::fixture(),
         }
     }

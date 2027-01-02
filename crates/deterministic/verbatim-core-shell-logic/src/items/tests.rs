@@ -58,6 +58,8 @@ pub(crate) struct Noting {
     pub(crate) given: Given,
     /// The gain of each sound played or said, in order.
     pub(crate) gains: Vec<f64>,
+    /// The key press each thing said was said at, if any, in order.
+    pub(crate) keys: Vec<serde_json::Value>,
     seen: Seen,
     windows: Reads,
     acts: Recorded<Acts>,
@@ -163,6 +165,7 @@ impl Noting {
             renderer: Renderer::builtin(),
             given: Given::Singly,
             gains: Vec::new(),
+            keys: Vec::new(),
             windows: desk(code, false, &seen),
             acts: Recorded::new(
                 Acts {
@@ -348,6 +351,7 @@ impl Outside for Noting {
         };
         self.see(said.handed.id());
         let said = serde_json::to_value(&said.handed).expect("plain data");
+        self.keys.push(said["key"].clone());
         let items = said.pointer("/sequence/items").and_then(|it| it.as_array());
         let gain = |item: &serde_json::Value| item.pointer("/Sound/gain")?.as_f64();
         self.gains

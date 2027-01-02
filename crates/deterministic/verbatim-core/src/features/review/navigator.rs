@@ -13,7 +13,7 @@
 // TODO(port): on the lock screen, where NVDA runs them (`getSafeScripts`,
 // `utils/security.py` 71 to 124), with its check of each object (`objectBelowLockScreenAndWindowsIsLocked`).
 
-use verbatim_model::Message;
+use verbatim_model::{Earcon, Message};
 use verbatim_protocol::peer::walk::StepMove;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
@@ -26,7 +26,7 @@ use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::Running;
-use crate::machinery::navigator::moved;
+use crate::machinery::navigator::{Moved, moved};
 use crate::machinery::settings_apps_and_rules::settings::SimpleReviewMode;
 
 /// The scripts.
@@ -183,17 +183,23 @@ fn first_child(cx: Cx, _: Pressed) -> Running {
 }
 
 /// The navigator goes by `step` and says the object there as a focus, or `edge` where
-/// there is none.
+/// there is none. A program that does not respond is indicated in place of either.
 async fn goes(mut cx: Cx, step: StepMove, edge: Message) -> Result<(), GaveUp> {
     let Some(from) = cx.read(Core::navigator_object) else {
         no_navigator(&mut cx);
         return Ok(());
     };
-    let Some((object, seen)) = moved(&mut cx, from, step).await? else {
-        cx.say([Span::message(edge)]);
-        return Ok(());
-    };
-    speak_seen(&mut cx, object, SpokenAs::Focus, seen).await
+    match moved(&mut cx, from, step).await? {
+        Moved::To(object, seen) => speak_seen(&mut cx, object, SpokenAs::Focus, *seen).await,
+        Moved::Edge => {
+            cx.say([Span::message(edge)]);
+            Ok(())
+        }
+        Moved::NotResponding => {
+            cx.indicate(Earcon::AppNotResponding);
+            Ok(())
+        }
+    }
 }
 
 /// What each command says with no navigator object.

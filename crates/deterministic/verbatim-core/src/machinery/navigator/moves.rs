@@ -56,25 +56,43 @@ enum Answered {
     NotItsParent,
 }
 
-/// Why a move came to no control, beside that there is none.
+/// What a move of the navigator came to.
+pub(crate) enum Moved {
+    /// It is on the control of this number, with what was read there.
+    To(ControlNumber, Box<Seen>),
+    /// It is where it was: nothing is there, the step failed, or the program or its reader
+    /// ended, each of which NVDA's getters take for none (`NVDAObjects/UIA/__init__.py` 2136
+    /// to 2210, `NVDAObjects/IAccessible/__init__.py` 1229 to 1369).
+    Edge,
+    /// It is where it was: the program does not respond (`docs/parity/review.md`,
+    /// "Navigator moves in an application that stops answering").
+    NotResponding,
+}
+
+/// Why a move came to no control, beside that there is none. Each ends simple review's
+/// walk, since asking more would wait again or be refused.
 enum Ended {
-    /// The program did not answer, so that asking it more would wait again.
-    Unanswered,
-    /// The move has nothing to say.
+    /// The program did not respond.
+    NotResponding,
+    /// The program or its reader ended.
+    Gone,
+    /// The move has nothing to say. Only `From` makes one, never of a program that did not
+    /// respond.
     GaveUp(GaveUp),
 }
 
 impl<T: Into<GaveUp>> From<T> for Ended {
     fn from(why: T) -> Self {
-        Self::GaveUp(why.into())
+        let why = why.into();
+        if why.not_responding() {
+            Self::NotResponding
+        } else {
+            Self::GaveUp(why)
+        }
     }
 }
 
-/// Moves the navigator from the control `number`, which it is on, by `step`: the number of
-/// where it is then, with what was read there. `None` at an edge, where it stays: nothing
-/// is there, or the program did not say, which NVDA's getters take for none
-/// (`NVDAObjects/UIA/__init__.py` 2136 to 2210,
-/// `NVDAObjects/IAccessible/__init__.py` 1229 to 1369).
+/// Moves the navigator from the control `number`, which it is on, by `step`.
 ///
 /// # Errors
 ///
@@ -84,7 +102,21 @@ pub(crate) async fn moved(
     cx: &mut Cx,
     number: ControlNumber,
     step: StepMove,
-) -> Result<Option<(ControlNumber, Seen)>, GaveUp> {
+) -> Result<Moved, GaveUp> {
+    match moves(cx, number, step).await {
+        Ok(Some((number, seen))) => Ok(Moved::To(number, Box::new(seen))),
+        Ok(None) | Err(Ended::Gone) => Ok(Moved::Edge),
+        Err(Ended::NotResponding) => Ok(Moved::NotResponding),
+        Err(Ended::GaveUp(why)) => Err(why),
+    }
+}
+
+/// The same, `None` where no control is there.
+async fn moves(
+    cx: &mut Cx,
+    number: ControlNumber,
+    step: StepMove,
+) -> Result<Option<(ControlNumber, Seen)>, Ended> {
     let from = cx.with(false, |shared| shared.core.object_of(number));
     let from = from.ok_or(Unanswered::NotThere)?;
     let Some(met) = sought(cx, (Some(number), &from), step).await? else {
@@ -110,16 +142,11 @@ async fn sought(
     cx: &mut Cx,
     from: (Option<ControlNumber>, &ControlRef),
     step: StepMove,
-) -> Result<Option<Met>, GaveUp> {
-    let met = if cx.read(Core::setting::<SimpleReviewMode>) {
+) -> Result<Option<Met>, Ended> {
+    if cx.read(Core::setting::<SimpleReviewMode>) {
         simple::sought(cx, from, step).await
     } else {
         stepped(cx, from, step).await
-    };
-    match met {
-        Ok(met) => Ok(met),
-        Err(Ended::Unanswered) => Ok(None),
-        Err(Ended::GaveUp(why)) => Err(why),
     }
 }
 
@@ -143,15 +170,15 @@ async fn stepped(
     };
     let mut got = match cx.ask_node(plan).await {
         Ok(got) => got,
-        Err(why @ (Unanswered::Left | Unanswered::Malformed)) => return Err(why.into()),
-        Err(Unanswered::NotThere | Unanswered::NotResponding | Unanswered::ReaderEnded) => {
-            return Err(Ended::Unanswered);
+        Err(why @ (Unanswered::Left | Unanswered::Malformed | Unanswered::NotResponding)) => {
+            return Err(why.into());
         }
+        Err(Unanswered::NotThere | Unanswered::ReaderEnded) => return Err(Ended::Gone),
     };
     let found = match got.get(to) {
         Ok(PathAnswer::Node(found)) => found,
-        Err(StepFailed::Failed(Failure::Call(AppFailure::TimedOut))) => {
-            return Err(Ended::Unanswered);
+        Err(why @ StepFailed::Failed(Failure::Call(AppFailure::TimedOut))) => {
+            return Err(why.into());
         }
         Ok(PathAnswer::Missed { .. })
         | Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => {

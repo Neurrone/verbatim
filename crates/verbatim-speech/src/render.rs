@@ -85,6 +85,12 @@ impl Handed {
         Renderer::builtin().handed(id.id(), utterance, Some(key), rendering)
     }
 
+    /// The same, said while `key` was the newest key press, where one was.
+    #[must_use]
+    pub fn said_at(self, key: Option<KeySeq>) -> Self {
+        Self { key, ..self }
+    }
+
     /// Its number.
     #[must_use]
     pub const fn id(&self) -> UtteranceId {

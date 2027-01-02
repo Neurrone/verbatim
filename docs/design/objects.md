@@ -132,7 +132,7 @@ NVDA refuses a navigator, review position or move target below the lock screen w
 
 ### The full tree
 
-A move is one request: a `PathFrom` of the one relation, which reads what is then said too, and for an element a second from its answer to its parent, whose automation id its kind may depend on. An edge, a relation that fails and a program that does not answer all say the edge's message, and the navigator stays. `sought` in `machinery/navigator/moves.rs` is which control a move comes to, in this tree or in the simple one. A move at a top-level window may call into another program, as NVDA's does.
+A move is one request: a `PathFrom` of the one relation, which reads what is then said too, and for an element a second from its answer to its parent, whose automation id its kind may depend on. At an edge, where a relation fails and where the program or its reader has ended, the edge's message is said; where the program does not respond, the theme reports that in its place. The navigator stays in each. `sought` in `machinery/navigator/moves.rs` is which control a move comes to, in this tree or in the simple one. A move at a top-level window may call into another program, as NVDA's does.
 
 ### The simple tree
 
@@ -422,7 +422,7 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 - Activate's click is a new local `Blocking` kind, `Click`, which judges the foreground when it runs.
 - To focus leaves the review position unset (Claude, 2027-01-02), and the next review press makes it from the caret, where NVDA fixes it at the press (`_getTIAtCaret(True)`, `globalCommands.py` 2743 to 2761).
 - The text interface of the current object's presses 2 and 3 is a text pattern or the edit field's behaviour.
-- A command with no navigator says "No navigator object", and every relation failure but `Left` and `Malformed` says the edge's message.
+- A command with no navigator says "No navigator object", and every relation failure but `Left` and `Malformed` says the edge's message, or that the program does not respond.
 - `ReportLandmarks`, `ReportTables` and `ReportTableCellCoords` join Core's settings with the document formatting phase; until then the classification takes NVDA's defaults (Claude, 2027-01-02).
 
 ## Limits

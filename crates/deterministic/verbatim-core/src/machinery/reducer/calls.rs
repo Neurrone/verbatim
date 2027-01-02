@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, KeySeq, TraceId, UtteranceId};
+use verbatim_model::{Earcon, HANDLING_DEADLINE, KeySeq, TraceId, UtteranceId};
 use verbatim_protocol::cause::Began;
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
@@ -15,7 +15,7 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::speech::SpeechAsk;
 
 use super::decisions::{Decision, Defect, NotKept};
-use super::inputs::{Effect, Saying};
+use super::inputs::{Effect, Saying, Sounded};
 use super::requests::told;
 use super::{PROBED_FOR, Shared};
 use crate::features::Job;
@@ -137,7 +137,16 @@ impl Shared {
         utterance.id()
     }
 
-    /// The same, and awaits the speech's marks.
+    /// Has the theme report `earcon` for the running job of `turn`.
+    pub(in crate::machinery) fn indicate(&mut self, turn: &Turn, earcon: Earcon) {
+        let sounded = Sounded {
+            key: Some(turn.latest_key),
+            ..self.sounded(earcon, turn.trace())
+        };
+        self.effects.push(Effect::Play(sounded));
+    }
+
+    /// The same as [`Self::say`], and awaits the speech's marks.
     pub(in crate::machinery) fn say_marked(&mut self, turn: &Turn, speech: Marked) -> Ticket {
         let (speech, marks) = speech.apart();
         let utterance = self.say(turn, speech);

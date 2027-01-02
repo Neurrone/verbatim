@@ -63,6 +63,7 @@ fn report<O: Outside>(outside: &mut O, sounded: Sounded, by: &impl Hands) {
     }
     if let Some(handed) = words {
         let measured = None;
+        let handed = handed.said_at(sounded.key());
         say(outside, Say { handed, measured }, by);
     }
 }
