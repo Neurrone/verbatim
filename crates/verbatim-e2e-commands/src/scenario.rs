@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use verbatim_e2e::artifacts::{self, FailedBy, RunResult};
 use verbatim_e2e::nvda_run::{self, ENV, RUNS};
 use verbatim_e2e::scenario_file;
 use verbatim_scenario::files::{self, Found};
@@ -110,11 +111,13 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
 }
 
 /// Writes the scenario's snapshot from what Verbatim said in its last live
-/// run, and prints where it differs from NVDA's speech.
+/// run, and prints that run, its result, each step that has changed and where
+/// the snapshot differs from NVDA's speech.
 fn accept(found: &Found) -> Result<(), String> {
     let name = &found.scenario.name;
     let folder = found.folder();
-    let said = latest_said(&workspace_root().join("target").join("e2e-runs"), name)?;
+    let run = latest_run(&workspace_root().join("target").join("e2e-runs"), name)?;
+    let result = acceptable(&run)?;
     let read = |path: &std::path::Path| {
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
     };
@@ -122,7 +125,7 @@ fn accept(found: &Found) -> Result<(), String> {
         let path = folder.join(name);
         path.exists().then(|| read(&path)).transpose()
     };
-    let said = speech::parse_snapshot(&read(&said)?)?;
+    let said = speech::parse_snapshot(&read(&run.join(scenario_file::SAID))?)?;
     let parsed =
         |text: Option<String>| text.map_or(Ok(Vec::new()), |text| speech::parse_snapshot(&text));
     let old = parsed(optional(files::SNAPSHOT)?)?;
@@ -130,19 +133,67 @@ fn accept(found: &Found) -> Result<(), String> {
         .map(|text| speech::parse_nvda(&text))
         .transpose()?
         .unwrap_or_default();
-    let snapshot = accept::accept(said, &old);
+    let headings = found.scenario.headings();
+    let (done, steps) = (said.len(), headings.len());
+    let snapshot = accept::accept(said, &old, &headings)
+        .map_err(|error| format!("{}: {error}; run it again", run.display()))?;
     fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let path = folder.join(files::SNAPSHOT);
     fs::write(&path, speech::write_snapshot(name, &snapshot))
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    println!("{}", accept::review(&snapshot, &nvda));
+    println!(
+        "xtask scenario: {name}'s snapshot is from the run {}, whose result is {result}",
+        run.display()
+    );
+    if done < steps {
+        println!(
+            "xtask scenario: that run stopped after step {done} of {steps}, and the steps after it \
+             are as they were; run it again"
+        );
+    }
+    if snapshot == old {
+        println!("xtask scenario: no step has changed");
+    }
+    println!("{}", accept::review(&snapshot, &old, &nvda));
     Ok(())
 }
 
-/// The `said.txt` of the scenario `name`'s latest run under `runs`, where
+/// The result of the run whose artifacts are in `run`, whose speech may be
+/// accepted.
+///
+/// # Errors
+///
+/// The run failed by something other than its speech, so what it said is no
+/// whole run's, or it left no result.
+fn acceptable(run: &Path) -> Result<String, String> {
+    let refused = |why: &str| {
+        let run = run.display();
+        Err(format!(
+            "{run}: {why}, so its speech is not accepted; mend that and run it again. \
+             Its whole report is in {run}.log"
+        ))
+    };
+    match artifacts::read_result(run) {
+        Some(result @ (RunResult::Pass | RunResult::NoSnapshot)) => Ok(result.word().to_owned()),
+        Some(RunResult::Fail {
+            first_error,
+            by: FailedBy::SpeechAlone,
+        }) => Ok(format!("fail: {first_error}")),
+        Some(RunResult::Fail {
+            first_error,
+            by: FailedBy::Other,
+        }) => refused(&format!(
+            "the run did not fail by its speech alone ({first_error})"
+        )),
+        None => refused("the run left no result"),
+    }
+}
+
+/// The artifacts of the scenario `name`'s latest run under `runs` that left a
+/// `said.txt`, where
 /// `cargo xtask e2e` keeps each run's folder as `<name>-<run>`: the folder
 /// with the highest run number.
-fn latest_said(runs: &Path, name: &str) -> Result<PathBuf, String> {
+fn latest_run(runs: &Path, name: &str) -> Result<PathBuf, String> {
     let entries = fs::read_dir(runs).map_err(|error| {
         format!(
             "{}: {error}; run `cargo xtask e2e {name}` first",
@@ -159,11 +210,13 @@ fn latest_said(runs: &Path, name: &str) -> Result<PathBuf, String> {
                 .strip_prefix(&prefix)?
                 .parse::<u32>()
                 .ok()?;
-            let said = entry.path().join(scenario_file::SAID);
-            said.is_file().then_some((run, said))
+            let kept = entry.path();
+            kept.join(scenario_file::SAID)
+                .is_file()
+                .then_some((run, kept))
         })
         .max();
-    latest.map(|(_, said)| said).ok_or_else(|| {
+    latest.map(|(_, kept)| kept).ok_or_else(|| {
         format!(
             "{}: no run of {name} left a said.txt; run `cargo xtask e2e {name}` first",
             runs.display()
@@ -173,6 +226,8 @@ fn latest_said(runs: &Path, name: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_e2e::artifacts::ScenarioSummary;
+
     use super::*;
 
     fn run_with_said(runs: &Path, folder: &str) {
@@ -190,8 +245,25 @@ mod tests {
         run_with_said(&runs, "alpha-beta-99");
         run_with_said(&runs, "other-50");
         fs::write(runs.join("alpha-11.log"), "").expect("writes a log");
-        let said = latest_said(&runs, "alpha").expect("finds a run");
-        assert_eq!(said, runs.join("alpha-10").join(scenario_file::SAID));
-        assert!(latest_said(&runs, "missing").is_err());
+        let run = latest_run(&runs, "alpha").expect("finds a run");
+        assert_eq!(run, runs.join("alpha-10"));
+        assert!(latest_run(&runs, "missing").is_err());
+    }
+
+    /// What a run said is accepted only where nothing but its speech failed.
+    #[test]
+    fn a_run_that_failed_by_more_than_its_speech_is_refused() {
+        let run = verbatim_test_temp::TempFolder::new("xtask-acceptable");
+        assert!(acceptable(&run).is_err(), "no result");
+        let of = |result: RunResult| {
+            let summary = ScenarioSummary::new("a", result, None);
+            summary.write(&run).expect("writes the summary");
+            acceptable(&run)
+        };
+        assert_eq!(of(RunResult::Pass).as_deref(), Ok("pass"));
+        let speech = RunResult::failed_by("step 1: other words", FailedBy::SpeechAlone);
+        assert_eq!(of(speech).as_deref(), Ok("fail: step 1: other words"));
+        let refused = of(RunResult::failed("a crash")).expect_err("a crash");
+        assert!(refused.contains("(a crash)"), "{refused}");
     }
 }

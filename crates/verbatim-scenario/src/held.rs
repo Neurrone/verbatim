@@ -114,6 +114,14 @@ impl<'a> Held<'a> {
         &self.said
     }
 
+    /// Whether what it said at `step`, the last one held, is among [`Self::said`]:
+    /// it is once it can be compared, so a step refused all the same is refused
+    /// for its speech alone, which a new snapshot can hold.
+    #[must_use]
+    pub fn kept(&self, step: &Step) -> bool {
+        (self.said.last()).is_some_and(|(said, _)| *said == step.heading())
+    }
+
     /// Whether more of `step`'s speech is to come after `said`: some world
     /// still met has its snapshot's start in it and more left, and none is
     /// whole, since once one is whole what follows comes with the idle report.
@@ -416,6 +424,27 @@ mod tests {
         assert_eq!(unended, "\"a\" did not end");
         let sound = after(Said::Sound("a".to_owned()));
         assert!(sound.contains("sound a"), "{sound}");
+    }
+
+    /// Speech that differs is kept, for a new snapshot to hold; speech that
+    /// cannot be compared is not.
+    #[test]
+    fn only_speech_that_can_be_accepted_is_kept() {
+        let (scenario, snapshot) = two_steps();
+        let first = &scenario.steps[0];
+        let kept = |ending| {
+            let run = Run {
+                token: "mwp1l".to_owned(),
+                level: None,
+            };
+            let mut held = Held::new(&scenario, Some(snapshot.clone()), run);
+            assert!(!held.kept(first));
+            let refused = held.step(first, &[uttered("other", ending)]);
+            refused.expect_err("not what the snapshot has");
+            held.kept(first)
+        };
+        assert!(kept(Some(UtteranceEnding::Completed)));
+        assert!(!kept(None));
     }
 
     /// Steps come in the scenario's order, each once.

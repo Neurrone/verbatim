@@ -5,7 +5,7 @@ use std::time::Instant;
 use verbatim_model::UtteranceEnding;
 
 use super::failure::describe_mismatch;
-use super::{SpeechCollector, Utterance};
+use super::{FailureKind, SpeechCollector, Utterance};
 
 impl SpeechCollector {
     /// Asserts that the next utterances are exactly `expected`, in order,
@@ -47,7 +47,11 @@ impl SpeechCollector {
                         )
                     ),
                     self.traces.get(&got.utterance).copied(),
-                    ending.is_none(),
+                    if ending.is_none() {
+                        FailureKind::WaitedOut
+                    } else {
+                        FailureKind::Assertion
+                    },
                 );
             }
         }

@@ -404,7 +404,9 @@ impl Live {
     /// # Panics
     ///
     /// Panics at a step that fails, and at the end when a scenario that is
-    /// not local-only has no snapshot.
+    /// not local-only has no snapshot: where what it said was kept and is not
+    /// the snapshot's, as a run whose speech is to be accepted
+    /// ([`FailureKind::NotAccepted`](crate::speech::FailureKind)).
     pub(crate) fn walk(&mut self, scenario: &mut ScenarioRun) -> Walked {
         for step in &self.found.scenario.steps {
             let heading = step.heading();
@@ -438,7 +440,13 @@ impl Live {
                 .step(self.found, step, scenario, wait)
                 .map_err(|error| error.to_string())
                 .and_then(|()| self.hear(step, heard, end, scenario))
-                .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
+                .unwrap_or_else(|problem| {
+                    let problem = format!("{heading}: {problem}");
+                    if self.held.kept(step) {
+                        scenario.speech().fail_not_accepted(&problem);
+                    }
+                    panic!("{problem}")
+                });
             if matches!(step.action, Action::Fault(Fault::Core(_))) {
                 scenario.restart_spoken(&heard);
             }
@@ -479,13 +487,14 @@ impl Live {
         if self.held.has_snapshot() {
             return Walked::HeldToSnapshot;
         }
-        assert!(
-            self.found.scenario.local_only.is_some(),
-            "{} has no {}: what this run said is in its artifacts, {SAID}, for cargo xtask scenario accept {}",
-            self.found.folder().display(),
-            files::SNAPSHOT,
-            self.found.scenario.name
-        );
+        if self.found.scenario.local_only.is_none() {
+            scenario.speech().fail_not_accepted(&format!(
+                "{} has no {}: what this run said is in its artifacts, {SAID}, for cargo xtask scenario accept {}",
+                self.found.folder().display(),
+                files::SNAPSHOT,
+                self.found.scenario.name
+            ));
+        }
         Walked::NoSnapshot
     }
 
@@ -619,8 +628,8 @@ mod tests {
 
     use super::*;
     use crate::scenario::tests::temp_dir;
-    use crate::speech::SpeechFailure;
     use crate::speech::tests::{ended, queued, waited_out};
+    use crate::speech::{FailureKind, SpeechFailure};
 
     /// An utterance that never ends is a wait on Verbatim that ran out, so
     /// the run dumps it, only where there was a wait: not once the reader has
@@ -663,7 +672,7 @@ mod tests {
             .expect_err("the wait ran out")
             .downcast::<SpeechFailure>()
             .expect("a failure of speech");
-        assert!(failure.waited_out);
+        assert_eq!(failure.kind, FailureKind::WaitedOut);
         assert_eq!(failure.message, "step 2: press b: \"b\" did not end");
         let exited = second_ended(StepEnd::End).expect("no wait ran out");
         assert_eq!(exited, Err("\"b\" did not end".to_owned()));

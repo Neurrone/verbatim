@@ -309,7 +309,8 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
         .into_iter()
         .map(|(name, frames, wait)| {
             let mut speech = waited_out(frames);
-            (name, failure(move || wait(&mut speech)).waited_out)
+            let kind = failure(move || wait(&mut speech)).kind;
+            (name, kind == FailureKind::WaitedOut)
         })
         .collect();
     assert_eq!(

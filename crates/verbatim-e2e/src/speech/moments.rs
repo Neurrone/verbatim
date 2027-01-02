@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use super::{Heard, SpeechCollector};
+use super::{FailureKind, Heard, SpeechCollector};
 
 impl SpeechCollector {
     /// Waits until the audio of `heard` has started to play.
@@ -28,7 +28,7 @@ impl SpeechCollector {
                         self.step_timeout
                     ),
                     self.traces.get(utterance).copied(),
-                    true,
+                    FailureKind::WaitedOut,
                 );
             }
             if let Err(error) = self.read_by(deadline) {
@@ -38,10 +38,11 @@ impl SpeechCollector {
     }
 
     /// Fails with `message` because `heard` had not ended when the wait for
-    /// its end ran out ([`SpeechFailure::waited_out`](super::SpeechFailure)),
+    /// its end ran out ([`FailureKind::WaitedOut`]),
     /// traced by it.
     pub(crate) fn fail_unended(&self, heard: &Heard, message: &str) -> ! {
-        self.fail_traced(message, self.traces.get(&heard.utterance).copied(), true)
+        let trace = self.traces.get(&heard.utterance).copied();
+        self.fail_traced(message, trace, FailureKind::WaitedOut)
     }
 
     /// Asserts that speech was paused next, waiting up to the reader's bound ([`Self::bound`])

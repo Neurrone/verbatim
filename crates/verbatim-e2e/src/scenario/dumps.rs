@@ -36,7 +36,7 @@ impl ScenarioRun {
     /// Dumps the processes a failed body calls for, after the machine's
     /// load is read ([`ScenarioRun::record_runner_load`]): Verbatim when
     /// `waited_out`, a wait on it having run out
-    /// ([`crate::speech::SpeechFailure::waited_out`]), or when a window
+    /// ([`crate::speech::FailureKind::WaitedOut`]), or when a window
     /// whose wait chain was read after the application-not-responding
     /// sound is its own, then every other process owning a window not
     /// responding ([`ScenarioRun::record_not_responding_wait_chains`]). Each

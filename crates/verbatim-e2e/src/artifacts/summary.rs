@@ -27,7 +27,29 @@ pub enum RunResult {
     Fail {
         /// That line.
         first_error: String,
+        /// What failed it.
+        by: FailedBy,
     },
+}
+
+/// What failed a run, as its summary's `failed_by:` line says it: whether its
+/// speech can be accepted as the scenario's snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailedBy {
+    /// Its speech alone, which is not its snapshot's or has none.
+    SpeechAlone,
+    /// Something else, whether or not its speech differs too.
+    Other,
+}
+
+impl FailedBy {
+    /// Its words in a summary.
+    const fn words(self) -> &'static str {
+        match self {
+            Self::SpeechAlone => "speech alone",
+            Self::Other => "other",
+        }
+    }
 }
 
 impl RunResult {
@@ -41,12 +63,20 @@ impl RunResult {
         }
     }
 
-    /// The failure of `message`, by its first line that says anything.
+    /// The failure of `message` by something other than speech
+    /// ([`Self::failed_by`]).
     #[must_use]
     pub fn failed(message: &str) -> Self {
+        Self::failed_by(message, FailedBy::Other)
+    }
+
+    /// The failure `by` that of `message`, by its first line that says anything.
+    #[must_use]
+    pub fn failed_by(message: &str, by: FailedBy) -> Self {
         let first = message.lines().find(|line| !line.trim().is_empty());
         Self::Fail {
             first_error: first.unwrap_or("(no message)").trim().to_owned(),
+            by,
         }
     }
 }
@@ -65,6 +95,11 @@ pub fn read_result(dir: &Path) -> Option<RunResult> {
         "no snapshot" => Some(RunResult::NoSnapshot),
         "fail" => Some(RunResult::Fail {
             first_error: field("first_error").unwrap_or("(none recorded)").to_owned(),
+            by: if field("failed_by") == Some(FailedBy::SpeechAlone.words()) {
+                FailedBy::SpeechAlone
+            } else {
+                FailedBy::Other
+            },
         }),
         _ => None,
     }
@@ -218,8 +253,9 @@ impl ScenarioSummary {
         let mut text = String::new();
         let _ = writeln!(text, "name: {}", self.name);
         let _ = writeln!(text, "result: {}", self.result.word());
-        if let RunResult::Fail { first_error } = &self.result {
+        if let RunResult::Fail { first_error, by } = &self.result {
             let _ = writeln!(text, "first_error: {first_error}");
+            let _ = writeln!(text, "failed_by: {}", by.words());
         }
         let _ = writeln!(
             text,
@@ -311,10 +347,12 @@ mod tests {
         assert_eq!(
             failed,
             RunResult::Fail {
-                first_error: "step 1: press a: until caret 3".to_owned()
+                first_error: "step 1: press a: until caret 3".to_owned(),
+                by: FailedBy::Other,
             }
         );
-        for result in [RunResult::Pass, RunResult::NoSnapshot, failed] {
+        let differs = RunResult::failed_by("step 1: press a", FailedBy::SpeechAlone);
+        for result in [RunResult::Pass, RunResult::NoSnapshot, failed, differs] {
             ScenarioSummary::new("scenario", result.clone(), None)
                 .write(&dir)
                 .expect("writes the summary");

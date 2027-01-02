@@ -58,7 +58,7 @@ use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::{Backwards, Time};
 
 use crate::timeline::Timeline;
-pub use failure::{FailurePoint, SpeechFailure};
+pub use failure::{FailureKind, FailurePoint, SpeechFailure};
 
 /// How long a run waits for each expected utterance to be queued, then for each
 /// to end, and for Verbatim to become idle: a bound on a hang, not a latency
@@ -494,36 +494,43 @@ impl SpeechCollector {
     /// Fails the assertion with `message`; the failing step's trace is
     /// that of the newest utterance heard in the step under way.
     fn fail(&self, message: &str) -> ! {
-        self.fail_traced(message, None, false)
+        self.fail_traced(message, None, FailureKind::Assertion)
     }
 
     /// Fails the assertion with `message` because a wait on Verbatim ran
-    /// out ([`SpeechFailure::waited_out`]).
+    /// out ([`FailureKind::WaitedOut`]).
     fn fail_waited_out(&self, message: &str) -> ! {
-        self.fail_traced(message, None, true)
+        self.fail_traced(message, None, FailureKind::WaitedOut)
+    }
+
+    /// Fails the run with `message` because what it said is not in a snapshot
+    /// ([`FailureKind::NotAccepted`]).
+    pub(crate) fn fail_not_accepted(&self, message: &str) -> ! {
+        self.fail_traced(message, None, FailureKind::NotAccepted)
     }
 
     /// Fails the assertion with `message`; the failing step's trace is
     /// that of `utterance`, the one the assertion failed on.
     fn fail_at(&self, message: &str, utterance: UtteranceId) -> ! {
-        self.fail_traced(message, self.traces.get(&utterance).copied(), false)
+        let trace = self.traces.get(&utterance).copied();
+        self.fail_traced(message, trace, FailureKind::Assertion)
     }
 
     /// Unwinds with a [`SpeechFailure`]: `message`, `trace` or else the
-    /// newest trace heard in the step under way, that step, and whether a
-    /// wait ran out, `waited_out`.
+    /// newest trace heard in the step under way, that step, and its
+    /// `kind`.
     ///
     /// It unwinds without the panic hook (`resume_unwind`), which would
     /// print the message at once: [`crate::registry`] catches the failure
     /// and reports it in full once the run's logs are collected, which
     /// only then hold the step's trace.
-    fn fail_traced(&self, message: &str, trace: Option<TraceId>, waited_out: bool) -> ! {
+    fn fail_traced(&self, message: &str, trace: Option<TraceId>, kind: FailureKind) -> ! {
         let mut point = FailurePoint::now(&self.timeline);
         point.trace = trace.or(point.trace);
         std::panic::resume_unwind(Box::new(SpeechFailure {
             message: message.to_owned(),
             point,
-            waited_out,
+            kind,
         }))
     }
 

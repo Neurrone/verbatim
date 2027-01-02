@@ -33,14 +33,14 @@ use verbatim_log::{Category, Selection};
 use verbatim_scenario::files::Found;
 use verbatim_scenario::scenario::{Check, Start};
 
-use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
+use crate::artifacts::{self, FailedBy, OutpostCrash, RunResult, ScenarioSummary};
 use crate::cut_short::{self, RunLock};
 use crate::scenario::{
     Given, Keeping, Opened, ScenarioRun, build_dump_replay, is_remote, launch_evidence_of,
     launched_verbatim, write_launch_evidence, write_start_failure,
 };
 use crate::scenario_file::Walked;
-use crate::speech::{FailurePoint, SpeechFailure};
+use crate::speech::{FailureKind, FailurePoint, SpeechFailure};
 use crate::{nvda_run, scenario_file};
 
 /// Environment variable that, set to `1`, says the run is not on a Windows
@@ -333,11 +333,12 @@ fn run(def: &ScenarioDef) {
             |failure| (failure.message.clone(), failure.point.clone()),
         )
     });
-    let dumps_verbatim = body_outcome
+    let kind = body_outcome
         .as_ref()
         .err()
         .and_then(|payload| payload.downcast_ref::<SpeechFailure>())
-        .is_some_and(|failure| failure.waited_out);
+        .map(|failure| failure.kind);
+    let dumps_verbatim = kind == Some(FailureKind::WaitedOut);
     // An application that stopped responding is asked what it waits on
     // at once, before anything else, while it may still hang; then the
     // machine's load is read, for every failure, since a window wait or a
@@ -394,6 +395,9 @@ fn run(def: &ScenarioDef) {
         .or_else(|| problems.first().map(String::as_str));
     let walked = body_outcome.as_ref().ok().copied();
     let result = match (first_error, walked) {
+        (Some(error), _) if kind == Some(FailureKind::NotAccepted) && problems.is_empty() => {
+            RunResult::failed_by(error, FailedBy::SpeechAlone)
+        }
         (Some(error), _) => RunResult::failed(error),
         (None, Some(Walked::NoSnapshot)) => RunResult::NoSnapshot,
         (None, Some(Walked::HeldToSnapshot)) => RunResult::Pass,

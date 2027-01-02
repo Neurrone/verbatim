@@ -22,7 +22,7 @@ use verbatim_model::TraceId;
 mod summary;
 
 pub(crate) use summary::latency_csv;
-pub use summary::{OutpostCrash, RunResult, ScenarioSummary, read_result};
+pub use summary::{FailedBy, OutpostCrash, RunResult, ScenarioSummary, read_result};
 
 /// Environment variable overriding [`artifacts_root`]'s default. Read by both
 /// a scenario subprocess (`crates/verbatim-e2e`) and, when set in the same

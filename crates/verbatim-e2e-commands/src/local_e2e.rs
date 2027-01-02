@@ -421,7 +421,7 @@ fn outcome(passed: bool, result: Option<&RunResult>, log: &Path) -> String {
         (true, Some(result @ (RunResult::Pass | RunResult::NoSnapshot))) => {
             result.word().to_owned()
         }
-        (_, Some(RunResult::Fail { first_error })) => format!("fail: {first_error}"),
+        (_, Some(RunResult::Fail { first_error, .. })) => format!("fail: {first_error}"),
         (true, None) => "pass, with no summary".to_owned(),
         (false, _) => match fs::read_to_string(log) {
             Ok(text) => format!("fail: {}", first_panic_line(&text)),

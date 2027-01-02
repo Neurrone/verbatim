@@ -20,11 +20,23 @@ pub struct SpeechFailure {
     /// assertion failed on, or, when it failed on none (an utterance never
     /// queued), of the newest utterance heard in the step.
     pub point: FailurePoint,
-    /// Whether a wait on Verbatim ran out: an utterance not queued, not
+    /// What kind of failure it is.
+    pub kind: FailureKind,
+}
+
+/// What kind of failure a [`SpeechFailure`] is, for what the run does of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureKind {
+    /// A wait on Verbatim ran out: an utterance not queued, not
     /// started or not ended in time, a pause or a resume not reported in
-    /// time, or Verbatim not idle in time, rather than speech that differed.
+    /// time, or Verbatim not idle in time.
     /// The run then dumps Verbatim ([`crate::registry`]).
-    pub waited_out: bool,
+    WaitedOut,
+    /// What a step said is not what its snapshot holds, or there is no
+    /// snapshot: accepting what the run said cures it.
+    NotAccepted,
+    /// Anything else.
+    Assertion,
 }
 
 /// Where a scenario failed, for its report: a failed speech assertion's

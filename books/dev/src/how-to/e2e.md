@@ -19,7 +19,7 @@ This builds the agent, the test binary and Verbatim's executables, so the first 
 
 `cargo xtask e2e --local-only` runs every local-only scenario that has a snapshot, once each, with any others named beside it. It prints the name of each that has none, as while a scenario uses features not built yet; run such a one by its name.
 
-After a run, `cargo xtask scenario accept <name>` writes the scenario's snapshot from what Verbatim said and prints it beside NVDA's speech; review that diff. `cargo xtask scenario nvda <name>...` makes NVDA's reference runs ([the NVDA transcript](nvda.md)).
+After a run, `cargo xtask scenario accept <name>` writes the scenario's snapshot from what Verbatim said. It prints the run it took with that run's result, each step that has changed, the old speech beside the new, and each that differs from NVDA's; review them all. A run that failed by anything but its speech is refused. A changed step loses the parity entry it cited, which was given for its old speech, so `cargo xtask ci` fails until the step cites one again or says what NVDA does. A run stops at the first step whose speech is not the snapshot's, so accept and run again until it passes; where the scenario's steps themselves have changed, delete its `snapshot.txt` first, so that one run says them all. `cargo xtask scenario nvda <name>...` makes NVDA's reference runs ([the NVDA transcript](nvda.md)).
 
 ### Running a scenario with a theme
 
